@@ -21,6 +21,22 @@ import java.util.Random;
 /** Full-screen performance canvas: 88-key anchor + light ribbons + particles. */
 public final class VisualizerView extends View {
     public interface Actions { void toggleDemo(); void toggleMode(); void toggleScene(); }
+    private static final String[] SCENE_NAMES = {
+            "琴键光丝", "迷雾星云", "和弦星座", "极光帷幕", "水纹共振", "万花镜像",
+            "行星轨道", "音符烟花", "霓虹之城", "层叠山峦", "流星光雨"
+    };
+    private static final String[] SCENE_HINTS = {
+            "琴键上升的光轨", "柔光与粒子漂浮", "和弦生成几何连线", "层叠的流动光幕",
+            "音符引起涟漪", "旋转的对称图案", "音高成为轨道", "起音爆发出火花",
+            "发光的键位建筑", "声音雕刻地形", "琴音化作流星"
+    };
+    private static final int[][][] DEMO_NOTES = {
+            {{60},{64},{67},{72},{67},{64},{60,64,67},{55},{60},{64},{67,72},{64}},
+            {{48,55,60},{48,55,60},{50,57,62},{50,57,62},{52,59,64},{52,59,64},{53,60,65},{53,60,65}},
+            {{72},{74},{76},{79},{76},{74},{72},{67},{69},{72},{71},{67},{60},{64},{67},{72}}
+    };
+    private static final String[] DEMO_NAMES = {"琶音", "和弦", "旋律"};
+    private final StageEffects effects = new StageEffects();
     private Actions actions;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -34,6 +50,10 @@ public final class VisualizerView extends View {
     private PitchAnalyzer.Mode analysisMode = PitchAnalyzer.Mode.POLY;
     private boolean demo;
     private int scene = 0;
+    private boolean chooserVisible = false;
+    private boolean projectionMode = false;
+    private int demoPattern = 0, demoStep = 0;
+    private long nextDemoAt = 0;
     private long lastFrame = 0;
     private String message = "点击底部琴键也可以触发视觉效果";
     private long messageUntil = Long.MAX_VALUE;
@@ -64,13 +84,19 @@ public final class VisualizerView extends View {
         }
     }
     public void setActions(Actions actions) { this.actions = actions; }
-    public void setDemo(boolean enabled) { demo = enabled; invalidate(); }
+    public void setDemo(boolean enabled) {
+        demo = enabled;
+        demoStep = 0;
+        nextDemoAt = 0;
+        resetNotes();
+        invalidate();
+    }
     public PitchAnalyzer.Mode nextAnalysisMode() {
         analysisMode = analysisMode == PitchAnalyzer.Mode.SOLO ? PitchAnalyzer.Mode.POLY : PitchAnalyzer.Mode.SOLO;
         resetNotes();
         return analysisMode;
     }
-    public void nextScene() { scene = (scene + 1) % 3; invalidate(); }
+    public void nextScene() { chooserVisible = !chooserVisible; invalidate(); }
     public void showMessage(String text) {
         message = text;
         messageUntil = SystemClock.uptimeMillis() + 4800;
@@ -100,9 +126,11 @@ public final class VisualizerView extends View {
             int midi = active[i], idx = midi - 21;
             if (idx < 0 || idx >= 88) continue;
             float energy = Math.min(1f, Math.max(0.28f, activeLevels[i]));
+            boolean newOnset = now - lastSeen[idx] > 150;
             levels[idx] = Math.max(levels[idx], energy);
             lastSeen[idx] = now;
-            if (now - lastTriggered[idx] > 240) {
+            // Sustained notes should not spawn dozens of firework events per second.
+            if (newOnset || now - lastTriggered[idx] > 1600) {
                 lastTriggered[idx] = now;
                 emit(midi, energy, now);
             }
@@ -118,6 +146,7 @@ public final class VisualizerView extends View {
         ribbon.sway = random.nextFloat() * 2f - 1f;
         ribbon.color = noteColor(midi);
         ribbons.add(ribbon);
+        effects.onNote(midi, energy, now);
         if (ribbons.size() > 110) ribbons.remove(0);
 
         float x = pianoX(midi);
@@ -144,12 +173,24 @@ public final class VisualizerView extends View {
         long now = SystemClock.uptimeMillis();
         float dt = lastFrame == 0 ? 1f / 60f : Math.min(0.050f, (now - lastFrame) / 1000f);
         lastFrame = now;
+        if (demo && now >= nextDemoAt) playDemo(now);
         background(c, w, h, now);
-        drawSilk(c, w, h, now);
-        drawConstellations(c, w, h, now);
-        drawSparks(c, w, h, dt);
-        drawPiano(c, w, h, now, dt);
-        drawHud(c, w, h, now);
+        if (scene <= 2) {
+            drawSilk(c, w, h, now);
+            drawConstellations(c, w, h, now);
+            drawSparks(c, w, h, dt);
+        } else {
+            effects.draw(c, scene, w, h, now, levels, active);
+        }
+        // Decay must run even when the keyboard is hidden or another scene is active.
+        fadeLevels(now, dt);
+        if (!projectionMode) {
+            drawPiano(c, w, h, now, dt);
+            drawHud(c, w, h, now);
+        } else if (!chooserVisible) {
+            drawProjectionHandle(c, w, h);
+        }
+        if (chooserVisible) drawChooser(c, w, h, now);
         postInvalidateOnAnimation();
     }
 
@@ -269,7 +310,6 @@ public final class VisualizerView extends View {
         }
         // Notes are visually anchored in the keyboard; no false full-width spectrum bars.
         for (int idx = 0; idx < 88; idx++) {
-            if (now - lastSeen[idx] > 100) levels[idx] *= (float) Math.pow(0.90, dt * 60);
             float value = levels[idx];
             if (value < 0.025f) { levels[idx] = 0; continue; }
             int midi = idx + 21;
@@ -301,9 +341,9 @@ public final class VisualizerView extends View {
         p.setShader(null); p.setStyle(Paint.Style.FILL);
         p.setTypeface(android.graphics.Typeface.create("sans-serif-light", 0));
         p.setColor(0xFFE1E8FF); p.setTextSize(23f * scale);
-        c.drawText("NOTE / LIGHT", w * .046f, h * .107f, p);
+        c.drawText("音阶光域", w * .046f, h * .107f, p);
         p.setTextSize(10.5f * scale); p.setColor(0xFF7B91B8);
-        c.drawText("88-KEY AUDIO REACTIVE CANVAS", w * .047f, h * .158f, p);
+        c.drawText("88键 · 实时声音视觉艺术", w * .047f, h * .158f, p);
         p.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         p.setTextSize(17f * scale); p.setColor(0xFFDCE9FF);
         c.drawText(detected, w * .047f, h * .265f, p);
@@ -311,15 +351,15 @@ public final class VisualizerView extends View {
         String hz = latestHz > 0 && active.length > 0
                 ? String.format(Locale.US, "%.1f Hz", latestHz) : "";
         c.drawText(hz, w * .047f, h * .310f, p);
-        drawPill(c, w * .615f, h * .048f, w * .111f, h * .091f, demo ? "DEMO" : "MIC LIVE", demo);
+        drawPill(c, w * .615f, h * .048f, w * .111f, h * .091f, demo ? "演示" : "麦克风", demo);
         drawPill(c, w * .740f, h * .048f, w * .104f, h * .091f,
-                analysisMode == PitchAnalyzer.Mode.SOLO ? "SOLO" : "CHORD*", false);
+                analysisMode == PitchAnalyzer.Mode.SOLO ? "单音" : "多音试验", false);
         drawPill(c, w * .858f, h * .048f, w * .096f, h * .091f,
-                scene == 0 ? "TRAIL" : scene == 1 ? "NEBULA" : "LINK", false);
+                "选风格", false);
         p.setTextSize(9.5f * scale); p.setColor(0xFF6E7F9F);
         String foot = analysisMode == PitchAnalyzer.Mode.POLY
-                ? "* CHORD MODE: experimental spectral multi-note detection"
-                : "SOLO MODE: YIN fundamental tracking";
+                ? "多音识别为实验功能 · 当前：" + SCENE_NAMES[scene]
+                : "单音跟踪 · 当前：" + SCENE_NAMES[scene];
         c.drawText(foot, w * .046f, h * .806f, p);
         if (now < messageUntil) {
             p.setTextSize(10f * scale); p.setColor(0xFF91B7D5);
@@ -374,10 +414,158 @@ public final class VisualizerView extends View {
         return 0.045f + unit / 52f * 0.91f;
     }
 
+    private void playDemo(long now) {
+        int[][] pattern = DEMO_NOTES[demoPattern];
+        int[] notes = pattern[demoStep++ % pattern.length];
+        float[] strength = new float[notes.length];
+        for (int i = 0; i < notes.length; i++) strength[i] = .78f + .16f * (float) Math.sin(demoStep * 1.4 + i);
+        onNotes(new PitchAnalyzer.Result(notes, strength,
+                notes.length == 0 ? 0 : PitchAnalyzer.midiToHz(notes[0]), .86, .12));
+        nextDemoAt = now + (demoPattern == 1 ? 690L : demoPattern == 2 ? 380L : 420L);
+    }
+
+    private void fadeLevels(long now, float dt) {
+        for (int i = 0; i < 88; i++) {
+            if (now - lastSeen[i] > 105) levels[i] *= (float) Math.pow(.91, dt * 60);
+            if (levels[i] < .012f) levels[i] = 0;
+        }
+    }
+
+    private void drawProjectionHandle(Canvas c, int w, int h) {
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x554C6687);
+        rect.set(w*.865f,h*.04f,w*.964f,h*.135f);
+        c.drawRoundRect(rect,h*.04f,h*.04f,p);
+        p.setColor(0xFFE9F6FF);
+        p.setTextSize(11f*scale);
+        p.setTextAlign(Paint.Align.CENTER);
+        c.drawText("选风格", w*.9145f,h*.105f,p);
+        p.setTextAlign(Paint.Align.LEFT);
+    }
+
+    private void drawChooser(Canvas c, int w, int h, long now) {
+        p.setShader(null);p.setStyle(Paint.Style.FILL);
+        p.setColor(0xF0060B20);
+        c.drawRect(0,0,w,h,p);
+        p.setColor(0xFFF2F5FF);p.setTextSize(27f*scale);
+        p.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+        c.drawText("选择视觉风格",w*.058f,h*.16f,p);
+        p.setTextSize(12f*scale);p.setColor(0xFF8A9CBB);
+        c.drawText("每一种都实时响应音符 · 点击卡片即可预览",w*.058f,h*.215f,p);
+        float cardX=.052f, cardW=.17f, cardGap=.0135f;
+        float top=.278f, cardH=.159f, gapY=.022f;
+        for(int i=0;i<SCENE_NAMES.length;i++) {
+            int col=i%5, row=i/5;
+            float left=w*(cardX+col*(cardW+cardGap));
+            float t=h*(top+row*(cardH+gapY));
+            float width=w*cardW,height=h*cardH;
+            int borderColor=i==scene?0xFF59D8F2:0xFF263552;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(i==scene?0xFF17324C:0xFF101B31);
+            rect.set(left,t,left+width,t+height);
+            c.drawRoundRect(rect,13*scale,13*scale,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(i==scene?2.3f*scale:1f*scale);
+            p.setColor(borderColor);c.drawRoundRect(rect,13*scale,13*scale,p);
+            p.setStyle(Paint.Style.FILL);
+            // Each card has its own miniature signature glyph, not a generic placeholder.
+            drawSceneGlyph(c,i,left+width*.18f,t+height*.5f,width*.22f,now);
+            p.setColor(0xFFF0F4FF);p.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+            p.setTextSize(12f*scale);
+            c.drawText(SCENE_NAMES[i],left+width*.40f,t+height*.48f,p);
+            p.setColor(0xFF859AB7);p.setTextSize(8.3f*scale);
+            c.drawText(SCENE_HINTS[i],left+width*.40f,t+height*.73f,p);
+        }
+        float baseY=h*.87f;
+        drawChooserButton(c,w*.054f,baseY,w*.272f,h*.087f,
+                "投影模式："+(projectionMode?"已开启":"已关闭"),projectionMode);
+        drawChooserButton(c,w*.346f,baseY,w*.285f,h*.087f,
+                "演示乐句："+DEMO_NAMES[demoPattern],false);
+        drawChooserButton(c,w*.656f,baseY,w*.287f,h*.087f,
+                "完成并返回画面",false);
+    }
+
+    private void drawChooserButton(Canvas c,float x,float y,float width,float height,String caption,boolean active) {
+        p.setShader(null);p.setStyle(Paint.Style.FILL);
+        p.setColor(active?0xFF235069:0xFF17283F);
+        rect.set(x,y,x+width,y+height);
+        c.drawRoundRect(rect,height*.3f,height*.3f,p);
+        p.setColor(active?0xFF9BF4FA:0xFFD1E0F8);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(11.5f*scale);
+        c.drawText(caption,x+width*.5f,y+height*.65f,p);
+        p.setTextAlign(Paint.Align.LEFT);
+    }
+
+    private void drawSceneGlyph(Canvas c,int index,float cx,float cy,float r,long now) {
+        p.setShader(null);p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2.2f*scale);p.setColor(0xFF82CBFA);
+        switch(index%6) {
+            case 0:
+                for(int i=-1;i<=1;i++) c.drawLine(cx+i*r*.25f,cy+r*.6f,cx+i*r*.25f,cy-r*.7f,p);
+                break;
+            case 1:
+                for(int i=0;i<3;i++) {
+                    rect.set(cx-r*(.9f-i*.23f),cy-r*(.7f-i*.2f),cx+r*(.9f-i*.23f),cy+r*(.7f-i*.2f));
+                    c.drawOval(rect,p);
+                }
+                break;
+            case 2:
+                path.reset();path.moveTo(cx,cy-r);path.lineTo(cx+r*.9f,cy+r*.72f);
+                path.lineTo(cx-r*.9f,cy+r*.72f);path.close();c.drawPath(path,p);
+                break;
+            case 3:
+                path.reset();path.moveTo(cx-r,cy+r*.5f);path.quadTo(cx,cy-r*1.3f,cx+r,cy+r*.3f);c.drawPath(path,p);
+                break;
+            case 4:
+                for(int i=1;i<=3;i++) c.drawCircle(cx,cy,r*i/3.5f,p);
+                break;
+            case 5:
+                for(int i=0;i<8;i++) {
+                    double a=i*Math.PI/4+now*.00022;
+                    c.drawLine(cx,cy,cx+(float)Math.cos(a)*r,cy+(float)Math.sin(a)*r,p);
+                }
+                break;
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private void selectFromChooser(float x,float y) {
+        float cardX=.052f,cardW=.17f,cardGap=.0135f,top=.278f,cardH=.159f,gapY=.022f;
+        for(int i=0;i<SCENE_NAMES.length;i++) {
+            int col=i%5,row=i/5;
+            float a=cardX+col*(cardW+cardGap),b=top+row*(cardH+gapY);
+            if(x>=a&&x<=a+cardW&&y>=b&&y<=b+cardH) {
+                scene=i;chooserVisible=false;
+                showMessage("已切换："+SCENE_NAMES[i]);
+                return;
+            }
+        }
+        if(y>=.86f&&y<=.975f) {
+            if(x>=.054f&&x<.335f) {
+                projectionMode=!projectionMode;
+            } else if(x>=.346f&&x<.645f) {
+                demoPattern=(demoPattern+1)%DEMO_NAMES.length;
+                demoStep=0;nextDemoAt=0;
+            } else if(x>=.656f&&x<=.95f) chooserVisible=false;
+            return;
+        }
+        if(x>.85f&&y<.23f) chooserVisible=false;
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
         float x = event.getX() / Math.max(1f, getWidth());
         float y = event.getY() / Math.max(1f, getHeight());
+        if (chooserVisible) {
+            selectFromChooser(x, y);
+            invalidate();
+            return true;
+        }
+        if (projectionMode) {
+            if (x > .77f && y < .23f && actions != null) actions.toggleScene();
+            return true;
+        }
         if (y < .18f && x > .605f && actions != null) {
             if (x < .733f) actions.toggleDemo();
             else if (x < .854f) actions.toggleMode();
