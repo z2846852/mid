@@ -119,7 +119,7 @@ public final class VisualizerView extends View {
         active = result.notes;
         activeLevels = result.strengths;
         latestHz = result.frequency;
-        if (active.length == 0) detected = result.rms < 0.008 ? "等待声音…" : "分析中…";
+        if (active.length == 0) detected = result.rms < 0.003 ? "等待声音…" : "分析中…";
         else {
             StringBuilder b = new StringBuilder();
             for (int i = 0; i < active.length; i++) {
@@ -365,12 +365,12 @@ public final class VisualizerView extends View {
         drawPill(c, w * .535f, h * .048f, w * .066f, h * .091f, "更新", false);
         drawPill(c, w * .615f, h * .048f, w * .111f, h * .091f, demo ? "演示" : "麦克风", demo);
         drawPill(c, w * .740f, h * .048f, w * .104f, h * .091f,
-                analysisMode == PitchAnalyzer.Mode.SOLO ? "单音" : "多音试验", false);
+                analysisMode == PitchAnalyzer.Mode.SOLO ? "单音" : "钢琴多音", false);
         drawPill(c, w * .858f, h * .048f, w * .096f, h * .091f,
                 "选风格", false);
         p.setTextSize(9.5f * scale); p.setColor(0xFF6E7F9F);
         String foot = analysisMode == PitchAnalyzer.Mode.POLY
-                ? "多音识别为实验功能 · 当前：" + SCENE_NAMES[scene]
+                ? "多音跟踪 A0—C8 · 当前：" + SCENE_NAMES[scene]
                 : "单音跟踪 · 当前：" + SCENE_NAMES[scene];
         c.drawText(foot, w * .046f, h * .806f, p);
         if (now < messageUntil) {
