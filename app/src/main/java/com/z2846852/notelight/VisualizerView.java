@@ -24,7 +24,7 @@ public final class VisualizerView extends View {
     private static final String[] SCENE_NAMES = {
             "琴键光丝", "迷雾星云", "和弦星座", "极光帷幕", "水纹共振", "万花镜像",
             "行星轨道", "音符烟花", "霓虹之城", "层叠山峦", "流星光雨",
-            "丝绸光场 · GPU", "谐振光环 · GPU", "液态霓虹 · GPU"
+            "丝绸光场", "谐振光环", "液态霓虹"
     };
     private static final String[] SCENE_HINTS = {
             "琴键上升的光轨", "柔光与粒子漂浮", "和弦生成几何连线", "层叠的流动光幕",
