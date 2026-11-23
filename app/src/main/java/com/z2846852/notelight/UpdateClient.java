@@ -161,11 +161,14 @@ final class UpdateClient {
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(14000);
             c.setReadTimeout(45000);
-            c.setRequestProperty("Accept", url.contains("/artifacts/") ? "application/octet-stream" : "application/vnd.github+json");
+            // GitHub Actions /artifacts/{id}/zip is a REST endpoint, NOT a raw file.
+            // An application/octet-stream Accept header makes GitHub return HTTP 415.
+            // Its 302 redirect points to a signed CDN URL, which must not receive the PAT.
+            c.setRequestProperty("Accept",UpdateRequestPolicy.accept(target));
             c.setRequestProperty("User-Agent","NoteLight-Android-Updater");
-            c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");
-            // Never send a credential to the redirect's CDN host.
-            if(redirect==0 && target.getHost().equalsIgnoreCase("api.github.com") && !token.isEmpty())
+            if (UpdateRequestPolicy.isGitHubApi(target))
+                c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");
+            if (UpdateRequestPolicy.sendCredential(target,redirect) && !token.isEmpty())
                 c.setRequestProperty("Authorization","Bearer "+token);
             int status=c.getResponseCode();
             if(status==301||status==302||status==303||status==307||status==308) {
@@ -188,6 +191,8 @@ final class UpdateClient {
                     message="权限不足（HTTP 403，"+stage+"）。请检查私有仓库的 Actions 只读授权";
                 } else if (status == 404) {
                     message="无法访问资源（HTTP 404，"+stage+"）。私有仓库未授权、构建产物过期或链接无效";
+                } else if (status == 415) {
+                    message="接口媒体类型不匹配（HTTP 415，"+stage+"）。请安装修复版本后重试";
                 } else if (status == 429) {
                     message="GitHub 请求限流（HTTP 429），请稍后重试";
                 } else {

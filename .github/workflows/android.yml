@@ -43,6 +43,11 @@ jobs:
           mkdir -p build/pitch-test
           javac -d build/pitch-test app/src/main/java/com/z2846852/notelight/PitchAnalyzer.java tests/PitchAnalyzerTest.java
           java -cp build/pitch-test PitchAnalyzerTest
+      - name: Verify GitHub update request headers and token isolation
+        run: |
+          mkdir -p build/update-test
+          javac -d build/update-test app/src/main/java/com/z2846852/notelight/UpdateRequestPolicy.java tests/UpdateRequestPolicyTest.java
+          java -cp build/update-test com.z2846852.notelight.UpdateRequestPolicyTest
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
       - name: Upload installable APK

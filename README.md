@@ -2,9 +2,20 @@
 
 一款把麦克风拾取的音高实时转换为 **88 键钢琴与抽象舞台视觉** 的离线 Android 应用。适合手机横屏、电视、投影仪和墙面投射。
 
-> 当前版本 0.5.0。麦克风使用真实音频输入，支持 A0—C8 的 88 键声学识别。多音结果为保守的音高估计，不等同于 MIDI；密集和弦、踏板混响、手机麦克风的低频衰减仍会影响准确率。
+> 当前版本 0.5.1。麦克风使用真实音频输入，支持 A0—C8 的 88 键声学识别。多音结果为保守的音高估计，不等同于 MIDI；密集和弦、踏板混响、手机麦克风的低频衰减仍会影响准确率。
 
-## 已实现的 11 种视觉风格
+## 📦 下载最新版 APK
+
+**[▶ 点击查看最新 APK 构建与下载（GitHub Actions）](https://github.com/z2846852/mid/actions/workflows/android.yml?query=branch%3Amain)**
+
+1. 登录有权访问私有仓库 `z2846852/mid` 的 GitHub 账号。
+2. 在上方页面打开最新一条**绿色勾号（成功）**的 `Build Android APK` 构建。
+3. 滚动到构建详情底部 **Artifacts**，点击 **`NoteLight-debug-apk`** 下载 ZIP。
+4. 解压 ZIP，得到 `app-debug.apk`，在 Android 手机上安装或覆盖安装。
+
+> 下载入口始终指向 `main` 分支构建列表，不会因下一次自动构建而失效；单个 Artifacts 在 GitHub 上有保留期限。私有仓库的构建产物不能匿名直链下载。如果应用内更新遇到 HTTP 415，请先通过这里手动下载安装已修复的 **0.5.1 或更高版本**；已保存的 PAT 无须重建。
+
+## 已实现的 14 种视觉风格
 
 | 风格 | 视觉语言 | 音乐响应 |
 | --- | --- | --- |
@@ -25,7 +36,7 @@
 ## 使用方法
 
 1. 启动应用，授予麦克风权限，默认实时分析声音。
-2. 点击右上角「选风格」，从 11 种效果中任意切换。
+2. 点击右上角「选风格」，从 14 种效果中任意切换。
 3. 点击「麦克风」可切换为「演示」。演示状态下会**自动播放可视化音符序列**，无须对着麦克风发声。
 4. 风格面板底部可切换「演示乐句：琶音 / 和弦 / 旋律」。
 5. 可在风格面板开启「投影模式」，隐藏钢琴和文字，只保留全屏视觉及右上角的「选风格」入口。
@@ -33,7 +44,7 @@
 
 ## 技术结构
 
-- Android 8.0+，Java 17，离线，不需要网络权限。
+- Android 8.0+，Java 17，核心音频分析离线运行；应用内 GitHub 更新功能需要网络权限。
 - `AudioInput.java`：`AudioRecord` 采集 22,050Hz PCM，优先未处理音频输入，后台线程计算。
 - `PitchAnalyzer.java`：8192 点长窗解析低音与 2048 点短窗捕捉高音；频谱局部噪声抑制、谐波模板匹配、迭代去重、跨帧平滑。
 - `VisualizerView.java`：统一中文界面、音符事件、琴键映射、原有三种视觉效果与画廊。
@@ -42,7 +53,7 @@
 
 ## APK 自动构建
 
-所有提交到 `main` 的更改都会通过 [GitHub Actions](https://github.com/z2846852/mid/actions/workflows/android.yml) 自动构建：
+下载入口已置顶。所有提交到 `main` 的更改都会通过 [GitHub Actions](https://github.com/z2846852/mid/actions/workflows/android.yml) 自动构建：
 
 - 构建名称：`Build Android APK`
 - 工件名称：`NoteLight-debug-apk`
@@ -85,3 +96,11 @@
 - 尝试 UNPROCESSED 麦克风，失败后回退 VOICE_RECOGNITION 与 MIC（不同设备仍可能有硬件降噪）。
 - CI 增加钢琴范围、相邻半音、和弦、弱基频低音和短高音的合成信号测试。
 - 注意：不使用曲谱先验去“猜”《梦中的婚礼》，也不宣称能精确分离任意录音中的所有同时按下的琴键。若真机仍有误判，请提供包含原始音频的十几秒录音，以便针对真实设备和琴声回归。
+
+
+## 0.5.1：修复自动更新下载 HTTP 415
+
+- 修复 Actions Artifact ZIP 下载请求使用错误 `Accept: application/octet-stream` 导致 GitHub REST 接口返回 HTTP 415。
+- GitHub API 请求始终使用 `Accept: application/vnd.github+json`，重定向到签名下载地址时使用 `Accept: */*`。
+- GitHub 访问令牌只发送到首个 `api.github.com` 请求，绝不带到下载 CDN。
+- README 开头提供稳定的 APK 下载入口，可用来手动安装此修复版；后续更新再使用应用内功能。
