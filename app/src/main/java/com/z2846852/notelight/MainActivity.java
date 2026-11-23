@@ -13,6 +13,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_RECORD = 1842;
     private VisualizerView visualizer;
     private AudioInput audio;
+    private UpdatePanel updates;
     private boolean demo = false;
 
     @Override public void onCreate(Bundle savedInstanceState) {
@@ -21,6 +22,7 @@ public final class MainActivity extends Activity {
         hideSystemUi();
         visualizer = new VisualizerView(this);
         setContentView(visualizer);
+        updates = new UpdatePanel(this);
         audio = new AudioInput(new AudioInput.Listener() {
             @Override public void onAnalysis(PitchAnalyzer.Result result) {
                 runOnUiThread(() -> { if (!demo) visualizer.onNotes(result); });
@@ -36,6 +38,7 @@ public final class MainActivity extends Activity {
                 audio.setMode(mode);
             }
             @Override public void toggleScene() { visualizer.nextScene(); }
+            @Override public void openUpdate() { updates.show(); }
         });
     }
 
@@ -65,6 +68,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         hideSystemUi();
         if (!demo) startMicrophoneIfAllowed();
+        if (updates != null) updates.resumePendingInstall();
     }
     @Override protected void onPause() { audio.stop(); super.onPause(); }
     @Override protected void onDestroy() { audio.stop(); super.onDestroy(); }

@@ -53,3 +53,15 @@
 视觉研究参考 [projectM](https://github.com/projectM-visualizer/projectm)、[Butterchurn](https://github.com/jberg/butterchurn) 以及 [Android OpenGL ES 音频可视化示例](https://github.com/nekocode/MusicVisualization)。这些项目不作为本应用的直接运行依赖；今后如要支持复杂预设和实时 GLSL 效果，可以独立增加 OpenGL ES 渲染后端。
 
 **限制**：当前特效主要反映音高、音符起音及激活强度，不涉及真实打击力度 MIDI 速度或钢琴踏板检测。正式舞台演出还需要针对不同 Android GPU、投影传输延迟和音频输入设备进行压力测试。
+
+## 应用内检查更新（V0.3）
+
+点顶栏「更新」→「设置 / 更换访问令牌」→「检查更新」，发现新版本后下载并调用 Android 系统安装器。
+
+仓库 `z2846852/mid` 是**私有仓库**：GitHub 不允许不带鉴权下载 Actions 构建产物。应当在 GitHub 创建仅授权此仓库的 fine-grained PAT，权限只需 **Actions: Read-only**，切勿使用拥有写入权限的通用 PAT。令牌使用 Android Keystore AES-GCM 在本机加密保存，不会上传至开发者服务器；更新检查和下载直接请求 GitHub HTTPS。令牌可能过期，届时可更换。
+
+更新数据直接来自每次 `main` 分支最新成功的 `Build Android APK` 构建，无需先制作 Release；下载的是**完整 APK**，可以直接跳过中间版本。GitHub Artifacts 有保留期限，更新会选择最新未过期的成功构建。
+
+**签名迁移：** V0.1/V0.2 构建使用 GitHub 临时 debug keystore，新版无法通过 Android 签名校验直接覆盖安装；初次迁移 V0.3 需要先卸载旧版再安装 V0.3。从 V0.3 开始使用仓库内仅供个人开发的固定测试签名，可以覆盖安装新版本。此固定测试密钥不适合公开商用发布；正式发布需改为 CI Secrets 管理的独立签名密钥。
+
+只有用户明确点击「下载并安装」才触发 APK 下载；实际安装仍需用户在系统界面确认。本功能未实现无人值守静默安装。

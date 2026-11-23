@@ -20,7 +20,7 @@ import java.util.Random;
 
 /** Full-screen performance canvas: 88-key anchor + light ribbons + particles. */
 public final class VisualizerView extends View {
-    public interface Actions { void toggleDemo(); void toggleMode(); void toggleScene(); }
+    public interface Actions { void toggleDemo(); void toggleMode(); void toggleScene(); void openUpdate(); }
     private static final String[] SCENE_NAMES = {
             "琴键光丝", "迷雾星云", "和弦星座", "极光帷幕", "水纹共振", "万花镜像",
             "行星轨道", "音符烟花", "霓虹之城", "层叠山峦", "流星光雨"
@@ -339,6 +339,9 @@ public final class VisualizerView extends View {
 
     private void drawHud(Canvas c, int w, int h, long now) {
         p.setShader(null); p.setStyle(Paint.Style.FILL);
+        rect.set(w*.032f,h*.020f,w*.968f,h*.172f);
+        p.setColor(0x88111E37);
+        c.drawRoundRect(rect,h*.027f,h*.027f,p);
         p.setTypeface(android.graphics.Typeface.create("sans-serif-light", 0));
         p.setColor(0xFFE1E8FF); p.setTextSize(23f * scale);
         c.drawText("音阶光域", w * .046f, h * .107f, p);
@@ -351,6 +354,7 @@ public final class VisualizerView extends View {
         String hz = latestHz > 0 && active.length > 0
                 ? String.format(Locale.US, "%.1f Hz", latestHz) : "";
         c.drawText(hz, w * .047f, h * .310f, p);
+        drawPill(c, w * .535f, h * .048f, w * .066f, h * .091f, "更新", false);
         drawPill(c, w * .615f, h * .048f, w * .111f, h * .091f, demo ? "演示" : "麦克风", demo);
         drawPill(c, w * .740f, h * .048f, w * .104f, h * .091f,
                 analysisMode == PitchAnalyzer.Mode.SOLO ? "单音" : "多音试验", false);
@@ -477,6 +481,7 @@ public final class VisualizerView extends View {
             c.drawText(SCENE_HINTS[i],left+width*.40f,t+height*.73f,p);
         }
         float baseY=h*.87f;
+        drawChooserButton(c,w*.74f,h*.065f,w*.207f,h*.091f,"检查更新",false);
         drawChooserButton(c,w*.054f,baseY,w*.272f,h*.087f,
                 "投影模式："+(projectionMode?"已开启":"已关闭"),projectionMode);
         drawChooserButton(c,w*.346f,baseY,w*.285f,h*.087f,
@@ -550,6 +555,7 @@ public final class VisualizerView extends View {
             } else if(x>=.656f&&x<=.95f) chooserVisible=false;
             return;
         }
+        if(x>.73f&&y<.18f&&actions!=null){ actions.openUpdate(); return; }
         if(x>.85f&&y<.23f) chooserVisible=false;
     }
 
@@ -566,8 +572,9 @@ public final class VisualizerView extends View {
             if (x > .77f && y < .23f && actions != null) actions.toggleScene();
             return true;
         }
-        if (y < .18f && x > .605f && actions != null) {
-            if (x < .733f) actions.toggleDemo();
+        if (y < .18f && x > .527f && actions != null) {
+            if (x < .610f) actions.openUpdate();
+            else if (x < .733f) actions.toggleDemo();
             else if (x < .854f) actions.toggleMode();
             else actions.toggleScene();
             return true;
