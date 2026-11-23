@@ -6,12 +6,14 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.view.WindowManager;
 
 /** Landscape, immersive, fully offline. Tap controls or piano keys to explore. */
 public final class MainActivity extends Activity {
     private static final int REQUEST_RECORD = 1842;
     private VisualizerView visualizer;
+    private ShaderStageView shaderStage;
     private AudioInput audio;
     private UpdatePanel updates;
     private boolean demo = false;
@@ -20,8 +22,14 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemUi();
+        FrameLayout stage = new FrameLayout(this);
+        shaderStage = new ShaderStageView(this);
         visualizer = new VisualizerView(this);
-        setContentView(visualizer);
+        visualizer.setShaderStage(shaderStage);
+        stage.addView(shaderStage, new FrameLayout.LayoutParams(-1, -1));
+        stage.addView(visualizer, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(stage);
+        shaderStage.showScene(visualizer.getScene());
         updates = new UpdatePanel(this);
         audio = new AudioInput(new AudioInput.Listener() {
             @Override public void onAnalysis(PitchAnalyzer.Result result) {
@@ -68,9 +76,10 @@ public final class MainActivity extends Activity {
         super.onResume();
         hideSystemUi();
         if (!demo) startMicrophoneIfAllowed();
+        shaderStage.onResume();
         if (updates != null) updates.resumePendingInstall();
     }
-    @Override protected void onPause() { audio.stop(); super.onPause(); }
+    @Override protected void onPause() { audio.stop(); shaderStage.onPause(); super.onPause(); }
     @Override protected void onDestroy() { audio.stop(); super.onDestroy(); }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
