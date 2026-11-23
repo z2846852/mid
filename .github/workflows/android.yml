@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Supersede stale builds while iterating on the same branch.
+concurrency:
+  group: notelight-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-latest
