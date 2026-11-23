@@ -60,7 +60,7 @@ final class UpdatePanel {
         description.setLineSpacing(dp(2),1f);
         content.addView(description);
         status=text(tokenStore.read().isEmpty()?
-                "当前仓库为私有仓库，请先设置只读访问令牌。":"已配置访问令牌，可以检查更新。",13,0xFF9DE4EE,false);
+                "当前仓库为私有仓库，请先设置只读访问令牌。":"本机已保存令牌，尚未验证是否仍然有效。",13,0xFF9DE4EE,false);
         status.setPadding(0,dp(15),0,dp(8));
         content.addView(status);
         progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
@@ -106,6 +106,8 @@ final class UpdatePanel {
         TextView tip=text("只授权 z2846852/mid，仓库权限选择 Actions：Read-only（只读）。令牌仅在本机加密保存。",13,INK,false);
         box.addView(tip);
         box.addView(input,marginTop(10));
+        TextView authTip=text("保存前将直接测试 GitHub Actions 权限。令牌不会出现在日志或错误信息中。",12,MUTED,false);
+        box.addView(authTip,marginTop(8));
         AlertDialog edit=new AlertDialog.Builder(activity).setTitle("设置 GitHub 访问令牌")
                 .setView(box).setPositiveButton("保存并检查",null)
                 .setNeutralButton("清除已保存令牌",(d,w)->{
@@ -117,11 +119,29 @@ final class UpdatePanel {
         edit.setOnShowListener(d->edit.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String token=input.getText().toString().trim();
             if(!token.startsWith("github_pat_") && !token.startsWith("ghp_")){
-                input.setError("请填写 GitHub 个人访问令牌");return;
+                input.setError("请粘贴 GitHub 个人访问令牌");return;
             }
-            try {
-                tokenStore.save(token);newest=null;edit.dismiss();check();
-            }catch(Exception e){input.setError("加密保存失败："+e.getMessage());}
+            Button confirm=edit.getButton(AlertDialog.BUTTON_POSITIVE);
+            confirm.setEnabled(false);
+            authTip.setText("正在实际验证私有仓库 Actions 读取权限…");
+            new Thread(()->{
+                try {
+                    UpdateClient.verifyAccess(token);
+                    tokenStore.save(token);
+                    activity.runOnUiThread(()->{
+                        newest=null;
+                        edit.dismiss();
+                        status.setText("访问令牌验证成功，正在检查最新版本…");
+                        check();
+                    });
+                } catch(Exception ex) {
+                    activity.runOnUiThread(()->{
+                        confirm.setEnabled(true);
+                        authTip.setText("验证失败：" + ex.getMessage());
+                        authTip.setTextColor(0xFFFFA5A5);
+                    });
+                }
+            },"NoteLight-TokenVerify").start();
         }));
         edit.show();
     }
@@ -140,10 +160,10 @@ final class UpdatePanel {
                     newest=build;busy=false;progress.setVisibility(View.GONE);
                     checkButton.setEnabled(true);
                     if(build.isCurrent()){
-                        status.setText("已是最新版本 · 构建 #"+build.number);
+                        status.setText("权限验证通过 · 已是最新版本 · 构建 #"+build.number);
                         checkButton.setText("重新检查");
                     }else{
-                        status.setText("发现新构建 #"+build.number+" · "+build.sha.substring(0,7));
+                        status.setText("权限验证通过 · 发现新构建 #"+build.number+" · "+build.sha.substring(0,7));
                         description.setText("更新内容："+build.title+"\n\n点击下方按钮下载完整 APK。安装前会由 Android 系统再次确认。");
                         checkButton.setText("下载并安装更新");
                     }
@@ -214,7 +234,8 @@ final class UpdatePanel {
         busy=false;newest=null;
         progress.setVisibility(View.GONE);
         checkButton.setEnabled(true);checkButton.setText("重试检查");
-        status.setText("检查 / 下载失败："+e.getMessage());
+        status.setText("检查 / 下载失败：" + e.getMessage()
+                + "\n如需排查，请只提供这段错误文字，不要发送令牌。");
     }
 
     private TextView text(String content,int size,int color,boolean bold){
