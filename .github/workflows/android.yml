@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   apk:
+    # Only the build job needs to write GitHub Releases. No PAT is stored in CI.
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -57,3 +60,32 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+      # Unlike Actions artifacts, GitHub Release assets are real APK files:
+      # one click from README, no ZIP extraction or workflow-run navigation.
+      - name: Publish directly downloadable APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/debug/app-debug.apk NoteLight.apk
+          version=$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'.*/\1/p" app/build.gradle | head -n 1)
+          test -n "$version"
+          tag="build-${GITHUB_RUN_NUMBER}"
+
+          # Stable latest/download URL points at the most recently published
+          # successful main build. Re-running a job reuses that build's tag.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" NoteLight.apk --clobber
+            gh release edit "$tag" --latest
+          else
+            gh release create "$tag" "NoteLight.apk#安装到 Android 手机" \
+              --target "$GITHUB_SHA" \
+              --title "音阶光域 NoteLight v${version}（构建 #${GITHUB_RUN_NUMBER}）" \
+              --notes "自动构建的 Android APK，提交：${GITHUB_SHA}。采用仓库固定开发签名；不是应用商店正式发行版。" \
+              --latest
+          fi
+          echo "Direct APK: https://github.com/${GH_REPO}/releases/latest/download/NoteLight.apk"
+

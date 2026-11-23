@@ -6,14 +6,13 @@
 
 ## 📦 下载最新版 APK
 
-**[▶ 点击查看最新 APK 构建与下载（GitHub Actions）](https://github.com/z2846852/mid/actions/workflows/android.yml?query=branch%3Amain)**
+**[⬇ 直接下载 NoteLight.apk（最新版）](https://github.com/z2846852/mid/releases/latest/download/NoteLight.apk)**
 
-1. 登录有权访问私有仓库 `z2846852/mid` 的 GitHub 账号。
-2. 在上方页面打开最新一条**绿色勾号（成功）**的 `Build Android APK` 构建。
-3. 滚动到构建详情底部 **Artifacts**，点击 **`NoteLight-debug-apk`** 下载 ZIP。
-4. 解压 ZIP，得到 `app-debug.apk`，在 Android 手机上安装或覆盖安装。
+**[查看所有历史发布版本](https://github.com/z2846852/mid/releases)** · [构建记录（仅供排查）](https://github.com/z2846852/mid/actions/workflows/android.yml?query=branch%3Amain)
 
-> 下载入口始终指向 `main` 分支构建列表，不会因下一次自动构建而失效；单个 Artifacts 在 GitHub 上有保留期限。私有仓库的构建产物不能匿名直链下载。如果应用内更新遇到 HTTP 415，请先通过这里手动下载安装已修复的 **0.5.1 或更高版本**；已保存的 PAT 无须重建。
+`main` 分支构建并通过测试后，会自动将**单个可安装的 APK** 发布到 GitHub Releases。点击上面的固定链接就能下载，不必进入 Actions，也不必解压 ZIP。私有仓库需先登录有权限的 GitHub 账号。
+
+如果旧版 APP 内升级出现 HTTP 415，先通过上述链接手动覆盖安装一次新版；已保存的 PAT 不需要重建。Android 系统仍会要求确认安装。
 
 ## 已实现的 14 种视觉风格
 
@@ -56,8 +55,9 @@
 下载入口已置顶。所有提交到 `main` 的更改都会通过 [GitHub Actions](https://github.com/z2846852/mid/actions/workflows/android.yml) 自动构建：
 
 - 构建名称：`Build Android APK`
-- 工件名称：`NoteLight-debug-apk`
-- 解压工件得到 `app-debug.apk` 并安装。请允许来源未知应用的安装。
+- **首选下载：** [NoteLight.apk](https://github.com/z2846852/mid/releases/latest/download/NoteLight.apk)，自动发布到 GitHub Releases，直接安装。
+- **备用构建产物：** `NoteLight-debug-apk`（Actions ZIP，主要用于调试）。
+- 每次成功的主分支构建对应独立 Release，可从[历史发布](https://github.com/z2846852/mid/releases)找回旧 APK。
 
 ## 灵感与进一步扩展
 

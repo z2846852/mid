@@ -1,5 +1,11 @@
 # 版本变化
 
+## 2026-11-23：README 首页一键下载 APK
+- 参考 `z2846852/apk` 仓库，成功的主分支 Actions 构建自动创建独立 GitHub Release，直接附加 `NoteLight.apk`。
+- 首页提供固定 `releases/latest/download/NoteLight.apk` 链接；不再要求用户点进 Actions → Artifacts → 下载 ZIP 并解压。
+- 保留 Actions 构建产物作为备份，私有仓库需账号授权。
+
+
 ## 0.5.1（2026-11-23）
 - 修复私有仓库 GitHub Actions Artifact ZIP 下载的 HTTP 415：将 GitHub REST 请求的 Accept 头统一为 application/vnd.github+json。
 - 重定向下载时不发送 PAT；增加请求头与重定向策略测试。
