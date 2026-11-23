@@ -41,6 +41,15 @@ final class UpdateClient {
         }
     }
 
+    /** Verify the exact Actions API permission needed by private-repository updates. */
+    static void verifyAccess(String token) throws Exception {
+        if (token == null || token.trim().isEmpty())
+            throw new IOException("访问令牌为空");
+        JSONObject result=json(API + "/actions/workflows/android.yml/runs?branch=main&per_page=1",token);
+        if (result.optJSONArray("workflow_runs") == null)
+            throw new IOException("连接成功，但没有收到 GitHub Actions 构建列表");
+    }
+
     static Build latest(String token) throws Exception {
         JSONObject root = json(API + "/actions/workflows/android.yml/runs?branch=main&status=success&per_page=5", token);
         JSONArray runs = root.optJSONArray("workflow_runs");
@@ -166,13 +175,26 @@ final class UpdateClient {
                 current=new URL(target,next).toExternalForm();
                 continue;
             }
-            if(status==401||status==403||status==404) {
+            if (status < 200 || status >= 300) {
+                String stage = target.getPath().contains("/zip") ? "下载安装包"
+                        : target.getPath().contains("/artifacts") ? "读取安装包信息"
+                        : target.getPath().contains("/actions") ? "读取构建记录" : "连接 GitHub";
+                String message;
+                if (status == 401) {
+                    message="令牌无效或已过期（HTTP 401，"+stage+"）。请创建新令牌";
+                } else if (status == 403 && "0".equals(c.getHeaderField("X-RateLimit-Remaining"))) {
+                    message="GitHub 请求次数达到限制（HTTP 403），请稍后重试";
+                } else if (status == 403) {
+                    message="权限不足（HTTP 403，"+stage+"）。请检查私有仓库的 Actions 只读授权";
+                } else if (status == 404) {
+                    message="无法访问资源（HTTP 404，"+stage+"）。私有仓库未授权、构建产物过期或链接无效";
+                } else if (status == 429) {
+                    message="GitHub 请求限流（HTTP 429），请稍后重试";
+                } else {
+                    message="请求失败（HTTP "+status+"，"+stage+"）";
+                }
                 c.disconnect();
-                throw new IOException("GitHub 访问被拒绝（"+status+"）。请确认令牌未过期、仓库已授权且 Actions 为只读权限");
-            }
-            if(status<200||status>=300) {
-                c.disconnect();
-                throw new IOException("GitHub 网络请求失败：HTTP "+status);
+                throw new IOException(message);
             }
             return c;
         }
