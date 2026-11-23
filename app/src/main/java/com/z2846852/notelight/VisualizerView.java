@@ -23,12 +23,14 @@ public final class VisualizerView extends View {
     public interface Actions { void toggleDemo(); void toggleMode(); void toggleScene(); void openUpdate(); }
     private static final String[] SCENE_NAMES = {
             "琴键光丝", "迷雾星云", "和弦星座", "极光帷幕", "水纹共振", "万花镜像",
-            "行星轨道", "音符烟花", "霓虹之城", "层叠山峦", "流星光雨"
+            "行星轨道", "音符烟花", "霓虹之城", "层叠山峦", "流星光雨",
+            "丝绸光场 · GPU", "谐振光环 · GPU", "液态霓虹 · GPU"
     };
     private static final String[] SCENE_HINTS = {
             "琴键上升的光轨", "柔光与粒子漂浮", "和弦生成几何连线", "层叠的流动光幕",
             "音符引起涟漪", "旋转的对称图案", "音高成为轨道", "起音爆发出火花",
-            "发光的键位建筑", "声音雕刻地形", "琴音化作流星"
+            "发光的键位建筑", "声音雕刻地形", "琴音化作流星",
+            "实时编织轻盈光幕", "多音生成玻璃波环", "空间雕塑与流光干涉"
     };
     private static final int[][][] DEMO_NOTES = {
             {{60},{64},{67},{72},{67},{64},{60,64,67},{55},{60},{64},{67,72},{64}},
@@ -37,6 +39,7 @@ public final class VisualizerView extends View {
     };
     private static final String[] DEMO_NAMES = {"琶音", "和弦", "旋律"};
     private final StageEffects effects = new StageEffects();
+    private ShaderStageView shaderStage;
     private Actions actions;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -49,7 +52,7 @@ public final class VisualizerView extends View {
     private final float[] starX = new float[85], starY = new float[85], starSize = new float[85];
     private PitchAnalyzer.Mode analysisMode = PitchAnalyzer.Mode.POLY;
     private boolean demo;
-    private int scene = 0;
+    private int scene = 11;
     private boolean chooserVisible = false;
     private boolean projectionMode = false;
     private int demoPattern = 0, demoStep = 0;
@@ -84,6 +87,8 @@ public final class VisualizerView extends View {
         }
     }
     public void setActions(Actions actions) { this.actions = actions; }
+    public void setShaderStage(ShaderStageView stage) { this.shaderStage = stage; }
+    public int getScene() { return scene; }
     public void setDemo(boolean enabled) {
         demo = enabled;
         demoStep = 0;
@@ -109,6 +114,7 @@ public final class VisualizerView extends View {
     }
 
     public void onNotes(PitchAnalyzer.Result result) {
+        if (shaderStage != null) shaderStage.onNotes(result);
         long now = SystemClock.uptimeMillis();
         active = result.notes;
         activeLevels = result.strengths;
@@ -174,13 +180,15 @@ public final class VisualizerView extends View {
         float dt = lastFrame == 0 ? 1f / 60f : Math.min(0.050f, (now - lastFrame) / 1000f);
         lastFrame = now;
         if (demo && now >= nextDemoAt) playDemo(now);
-        background(c, w, h, now);
-        if (scene <= 2) {
-            drawSilk(c, w, h, now);
-            drawConstellations(c, w, h, now);
-            drawSparks(c, w, h, dt);
-        } else {
-            effects.draw(c, scene, w, h, now, levels, active);
+        if (scene < 11) {
+            background(c, w, h, now);
+            if (scene <= 2) {
+                drawSilk(c, w, h, now);
+                drawConstellations(c, w, h, now);
+                drawSparks(c, w, h, dt);
+            } else {
+                effects.draw(c, scene, w, h, now, levels, active);
+            }
         }
         // Decay must run even when the keyboard is hidden or another scene is active.
         fadeLevels(now, dt);
@@ -456,7 +464,7 @@ public final class VisualizerView extends View {
         p.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
         c.drawText("选择视觉风格",w*.058f,h*.16f,p);
         p.setTextSize(12f*scale);p.setColor(0xFF8A9CBB);
-        c.drawText("每一种都实时响应音符 · 点击卡片即可预览",w*.058f,h*.215f,p);
+        c.drawText("新增 3 种 GPU 光场 · 原有风格保留用于对比",w*.058f,h*.215f,p);
         float cardX=.052f, cardW=.17f, cardGap=.0135f;
         float top=.278f, cardH=.159f, gapY=.022f;
         for(int i=0;i<SCENE_NAMES.length;i++) {
@@ -542,6 +550,7 @@ public final class VisualizerView extends View {
             float a=cardX+col*(cardW+cardGap),b=top+row*(cardH+gapY);
             if(x>=a&&x<=a+cardW&&y>=b&&y<=b+cardH) {
                 scene=i;chooserVisible=false;
+                if (shaderStage != null) shaderStage.showScene(scene);
                 showMessage("已切换："+SCENE_NAMES[i]);
                 return;
             }
