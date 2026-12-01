@@ -46,17 +46,18 @@ final class UpdatePanel {
 
     void show() {
         if(dialog!=null && dialog.isShowing())return;
+        if(busy && dialog!=null){dialog.show();return;}
         LinearLayout content=new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         int pad=dp(22);
         content.setPadding(pad,dp(18),pad,dp(20));
         content.setBackground(roundRect(BG,22));
-        TextView title=text("检查更新",23,INK,true);
+        TextView title=text("检查并更新",23,INK,true);
         content.addView(title);
         TextView subtitle=text("音阶光域 · 版本 "+BuildConfig.VERSION_NAME+"（"+BuildConfig.VERSION_CODE+"）",13,MUTED,false);
         subtitle.setPadding(0,dp(4),0,dp(13));
         content.addView(subtitle);
-        description=text("从 GitHub 自动构建获取最新完整 APK；支持跳过中间版本直接升级。",13,MUTED,false);
+        description=text("自动检查 GitHub 最新版本并下载完整 APK。当前项目尚未支持差分包。",13,MUTED,false);
         description.setLineSpacing(dp(2),1f);
         content.addView(description);
         status=text(tokenStore.read().isEmpty()?
@@ -66,25 +67,15 @@ final class UpdatePanel {
         progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);progress.setVisibility(View.GONE);
         content.addView(progress,new LinearLayout.LayoutParams(-1,dp(6)));
-        checkButton=button("检查更新",true);
+        checkButton=button("重试",true);
         content.addView(checkButton,marginTop(10));
-        checkButton.setOnClickListener(v->{if(!busy){if(newest!=null&&!newest.isCurrent())download();else check();}});
-        Button tokenButton=button("设置 / 更换访问令牌",false);
-        content.addView(tokenButton,marginTop(8));
-        tokenButton.setOnClickListener(v->editToken());
-        Button website=button("查看 GitHub 构建记录",false);
-        content.addView(website,marginTop(8));
-        website.setOnClickListener(v->activity.startActivity(new Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://github.com/z2846852/mid/actions/workflows/android.yml"))));
-        TextView footer=text("首次从旧版迁移可能需先卸载旧版。以后使用固定测试签名，可直接覆盖更新。",11,MUTED,false);
-        footer.setPadding(0,dp(11),0,0);
-        content.addView(footer);
+        checkButton.setVisibility(View.GONE);
+        checkButton.setOnClickListener(v->{if(!busy)check();});
 
         ScrollView scroll=new ScrollView(activity);
         scroll.setFillViewport(false);
         scroll.addView(content);
         dialog=new AlertDialog.Builder(activity).setView(scroll)
-                .setNegativeButton("关闭",(d,w)->{})
                 .create();
         dialog.setOnDismissListener(d->{if(!busy)dialog=null;});
         dialog.show();
@@ -93,6 +84,7 @@ final class UpdatePanel {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
             dialog.getWindow().setLayout(width,WindowManager.LayoutParams.WRAP_CONTENT);
         }
+        if(!busy)check();
     }
 
     private void editToken() {
@@ -148,9 +140,9 @@ final class UpdatePanel {
 
     private void check(){
         String token=tokenStore.read();
-        if(token.isEmpty()) {editToken();return;}
-        busy=true;newest=null;
-        checkButton.setEnabled(false);checkButton.setText("正在检查…");
+        if(token.isEmpty()) {checkButton.setVisibility(View.VISIBLE);checkButton.setText("设置 GitHub PAT");editToken();return;}
+        busy=true;newest=null;pendingApk=null;
+        checkButton.setVisibility(View.GONE);checkButton.setEnabled(false);
         status.setText("正在获取最新成功构建…");
         progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);
         new Thread(()->{
@@ -163,9 +155,9 @@ final class UpdatePanel {
                         status.setText("权限验证通过 · 已是最新版本 · 构建 #"+build.number);
                         checkButton.setText("重新检查");
                     }else{
-                        status.setText("权限验证通过 · 发现新构建 #"+build.number+" · "+build.sha.substring(0,7));
-                        description.setText("更新内容："+build.title+"\n\n点击下方按钮下载完整 APK。安装前会由 Android 系统再次确认。");
-                        checkButton.setText("下载并安装更新");
+                        status.setText("发现新构建 #"+build.number+"，开始下载");
+                        description.setText("下载完整 APK（Actions ZIP） · "+android.text.format.Formatter.formatShortFileSize(activity,build.size));
+                        download();
                     }
                 });
             }catch(Exception e){activity.runOnUiThread(()->failure(e));}
@@ -177,23 +169,30 @@ final class UpdatePanel {
         if(token.isEmpty()) {editToken();return;}
         final UpdateClient.Build target=newest;
         if(target==null)return;
-        busy=true;checkButton.setEnabled(false);checkButton.setText("正在下载…");
+        busy=true;checkButton.setVisibility(View.GONE);checkButton.setEnabled(false);
         progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);
         status.setText("正在下载并校验安装包…");
         new Thread(()->{
             try{
-                File apk=UpdateClient.download(activity,token,target,(n,total)->activity.runOnUiThread(()->{
-                    if(total>0){
-                        progress.setIndeterminate(false);
-                        progress.setProgress((int)Math.min(1000,n*1000/total));
-                        status.setText(String.format(Locale.CHINA,"下载中 %.1f / %.1f MB",n/1048576.0,total/1048576.0));
-                    }
-                }));
+                final long[] sample={0,android.os.SystemClock.elapsedRealtime()};
+                File apk=UpdateClient.download(activity,token,target,(n,total)->{
+                    long now=android.os.SystemClock.elapsedRealtime(),elapsed=now-sample[1];
+                    if(elapsed<350 && (total<=0||n<total))return;
+                    long speed=elapsed>0?Math.max(0,n-sample[0])*1000L/elapsed:0;
+                    sample[0]=n;sample[1]=now;
+                    activity.runOnUiThread(()->{
+                        if(total>0){
+                            progress.setIndeterminate(false);
+                            progress.setProgress((int)Math.min(1000,n*1000/total));
+                        }
+                        status.setText("下载完整包 · "+android.text.format.Formatter.formatShortFileSize(activity,n)
+                            +(total>0?" / "+android.text.format.Formatter.formatShortFileSize(activity,total)+" · "+Math.min(100,n*100/total)+"%":"")
+                            +" · "+(speed>0?android.text.format.Formatter.formatShortFileSize(activity,speed)+"/s":"— /s"));
+                    });
+                });
                 activity.runOnUiThread(()->{
                     pendingApk=apk;busy=false;progress.setVisibility(View.GONE);
                     status.setText("已下载并校验，准备调用系统安装界面。");
-                    checkButton.setEnabled(true);checkButton.setText("安装下载的 APK");
-                    checkButton.setOnClickListener(v->installPending());
                     installPending();
                 });
             }catch(Exception e){activity.runOnUiThread(()->failure(e));}
@@ -233,7 +232,11 @@ final class UpdatePanel {
     private void failure(Exception e){
         busy=false;newest=null;
         progress.setVisibility(View.GONE);
-        checkButton.setEnabled(true);checkButton.setText("重试检查");
+        checkButton.setVisibility(View.VISIBLE);checkButton.setEnabled(true);checkButton.setText("重试");
+        checkButton.setOnClickListener(v->{if(!busy)check();});
+        if(e.getMessage()!=null&&(e.getMessage().contains("401")||e.getMessage().contains("403")||e.getMessage().contains("404"))){
+            checkButton.setText("重新设置 PAT");checkButton.setOnClickListener(v->editToken());
+        }
         status.setText("检查 / 下载失败：" + e.getMessage()
                 + "\n如需排查，请只提供这段错误文字，不要发送令牌。");
     }

@@ -106,3 +106,6 @@
 - GitHub API 请求始终使用 `Accept: application/vnd.github+json`，重定向到签名下载地址时使用 `Accept: */*`。
 - GitHub 访问令牌只发送到首个 `api.github.com` 请求，绝不带到下载 CDN。
 - README 开头提供稳定的 APK 下载入口，可用来手动安装此修复版；后续更新再使用应用内功能。
+
+## 统一检查并更新
+按照 [MyKit 更新规范](https://github.com/z2846852/mykit/blob/b275855f62c232a0017f39272248f9a338afa4e0/docs/update-ux.md)，进入更新窗口即检查、自动下载、校验并启动 Android 安装器，显示真实下载大小、百分比和速度，不重复确认。NoteLight 当前仍使用原 Actions ZIP 全量更新，显示的是实际 ZIP 下载字节，并非差分 APK；固定签名、Release 版本策略及差分生产迁移仍待专项验证，不能把本次 UI 修改当成已接入差分。仅缺失或失效 PAT 时需要配置。
