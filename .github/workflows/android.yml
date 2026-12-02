@@ -75,17 +75,17 @@ jobs:
           test -n "$version"
           tag="build-${GITHUB_RUN_NUMBER}"
 
-          # Stable latest/download URL points at the most recently published
-          # successful main build. Re-running a job reuses that build's tag.
+          bash scripts/verify-apk-signer.sh NoteLight.apk NoteLight.apk build- "$GITHUB_RUN_NUMBER"
+          python3 scripts/apk_delta.py --target NoteLight.apk --version "$GITHUB_RUN_NUMBER" --output dist-updates --tag-prefix build- --apk-asset NoteLight.apk --manifest-asset NoteLight-updates.json --max-versions 10
+          shopt -s nullglob
+          patches=(dist-updates/*.btpatch)
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" NoteLight.apk --clobber
-            gh release edit "$tag" --latest
-          else
-            gh release create "$tag" "NoteLight.apk#安装到 Android 手机" \
-              --target "$GITHUB_SHA" \
-              --title "音阶光域 NoteLight v${version}（构建 #${GITHUB_RUN_NUMBER}）" \
-              --notes "自动构建的 Android APK，提交：${GITHUB_SHA}。采用仓库固定开发签名；不是应用商店正式发行版。" \
-              --latest
+            echo "::error::Release already exists; do not overwrite published APK"
+            exit 1
           fi
+          gh release create "$tag" NoteLight.apk dist-updates/NoteLight-updates.json "${patches[@]}" \
+            --target "$GITHUB_SHA" --title "音阶光域 NoteLight v${version}（构建 #${GITHUB_RUN_NUMBER}）" \
+            --notes "自动构建的 Android APK，提交：${GITHUB_SHA}。沿用原固定开发签名。" --draft
+          gh release edit "$tag" --draft=false --latest
           echo "Direct APK: https://github.com/${GH_REPO}/releases/latest/download/NoteLight.apk"
 

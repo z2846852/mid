@@ -57,7 +57,7 @@ final class UpdatePanel {
         TextView subtitle=text("音阶光域 · 版本 "+BuildConfig.VERSION_NAME+"（"+BuildConfig.VERSION_CODE+"）",13,MUTED,false);
         subtitle.setPadding(0,dp(4),0,dp(13));
         content.addView(subtitle);
-        description=text("自动检查 GitHub 最新版本并下载完整 APK。当前项目尚未支持差分包。",13,MUTED,false);
+        description=text("自动检查最新版本，优先差分升级。旧 Actions PAT 仍可使用完整包。",13,MUTED,false);
         description.setLineSpacing(dp(2),1f);
         content.addView(description);
         status=text(tokenStore.read().isEmpty()?
@@ -95,10 +95,10 @@ final class UpdatePanel {
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         LinearLayout box=new LinearLayout(activity);
         box.setPadding(dp(18),dp(8),dp(18),0);box.setOrientation(LinearLayout.VERTICAL);
-        TextView tip=text("只授权 z2846852/mid，仓库权限选择 Actions：Read-only（只读）。令牌仅在本机加密保存。",13,INK,false);
+        TextView tip=text("只授权 z2846852/mid，推荐 Contents: Read-only（Release 差分）；旧 Actions: Read-only 仍可完整包升级。令牌仅在本机加密保存。",13,INK,false);
         box.addView(tip);
         box.addView(input,marginTop(10));
-        TextView authTip=text("保存前将直接测试 GitHub Actions 权限。令牌不会出现在日志或错误信息中。",12,MUTED,false);
+        TextView authTip=text("保存前实际验证 GitHub 读取权限。令牌不会出现在日志或错误信息中。",12,MUTED,false);
         box.addView(authTip,marginTop(8));
         AlertDialog edit=new AlertDialog.Builder(activity).setTitle("设置 GitHub 访问令牌")
                 .setView(box).setPositiveButton("保存并检查",null)
@@ -115,7 +115,7 @@ final class UpdatePanel {
             }
             Button confirm=edit.getButton(AlertDialog.BUTTON_POSITIVE);
             confirm.setEnabled(false);
-            authTip.setText("正在实际验证私有仓库 Actions 读取权限…");
+            authTip.setText("正在实际验证私有仓库读取权限…");
             new Thread(()->{
                 try {
                     UpdateClient.verifyAccess(token);
@@ -156,7 +156,7 @@ final class UpdatePanel {
                         checkButton.setText("重新检查");
                     }else{
                         status.setText("发现新构建 #"+build.number+"，开始下载");
-                        description.setText("下载完整 APK（Actions ZIP） · "+android.text.format.Formatter.formatShortFileSize(activity,build.size));
+                        description.setText("准备升级 · 完整包 "+android.text.format.Formatter.formatShortFileSize(activity,build.size));
                         download();
                     }
                 });
@@ -175,7 +175,8 @@ final class UpdatePanel {
         new Thread(()->{
             try{
                 final long[] sample={0,android.os.SystemClock.elapsedRealtime()};
-                File apk=UpdateClient.download(activity,token,target,(n,total)->{
+                File apk=UpdateClient.download(activity,token,target,(method,n,total)->{
+                    if(n==0){sample[0]=0;sample[1]=android.os.SystemClock.elapsedRealtime();activity.runOnUiThread(()->{description.setText("下载"+method+" · "+android.text.format.Formatter.formatShortFileSize(activity,total));progress.setIndeterminate(false);progress.setProgress(0);status.setText("开始下载"+method);});return;}
                     long now=android.os.SystemClock.elapsedRealtime(),elapsed=now-sample[1];
                     if(elapsed<350 && (total<=0||n<total))return;
                     long speed=elapsed>0?Math.max(0,n-sample[0])*1000L/elapsed:0;
@@ -185,7 +186,7 @@ final class UpdatePanel {
                             progress.setIndeterminate(false);
                             progress.setProgress((int)Math.min(1000,n*1000/total));
                         }
-                        status.setText("下载完整包 · "+android.text.format.Formatter.formatShortFileSize(activity,n)
+                        status.setText("下载"+method+" · "+android.text.format.Formatter.formatShortFileSize(activity,n)
                             +(total>0?" / "+android.text.format.Formatter.formatShortFileSize(activity,total)+" · "+Math.min(100,n*100/total)+"%":"")
                             +" · "+(speed>0?android.text.format.Formatter.formatShortFileSize(activity,speed)+"/s":"— /s"));
                     });

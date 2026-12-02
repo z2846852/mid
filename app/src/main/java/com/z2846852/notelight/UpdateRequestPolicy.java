@@ -13,7 +13,13 @@ final class UpdateRequestPolicy {
 
     static String accept(URL url) {
         // GitHub's artifact ZIP endpoint is an API that redirects to binary content.
-        return isGitHubApi(url) ? "application/vnd.github+json" : "*/*";
+        return accept(url,false);
+    }
+
+    static String accept(URL url, boolean releaseBinary) {
+        if(!isGitHubApi(url))return "*/*";
+        if(releaseBinary && url.getPath().matches("/repos/z2846852/mid/releases/assets/[0-9]+"))return "application/octet-stream";
+        return "application/vnd.github+json";
     }
 
     static boolean sendCredential(URL url, int redirectCount) {

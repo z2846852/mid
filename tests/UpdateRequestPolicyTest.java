@@ -13,6 +13,8 @@ public final class UpdateRequestPolicyTest {
         URL builds = new URL("https://api.github.com/repos/z2846852/mid/actions/runs");
         URL cdn = new URL("https://objects.githubusercontent.com/example/signed-artifact.zip");
         URL untrusted = new URL("https://untrusted.example.com/signed-artifact.zip");
+        verify("application/octet-stream".equals(UpdateRequestPolicy.accept(new URL("https://api.github.com/repos/z2846852/mid/releases/assets/123"),true)), "Release asset binary media type");
+        verify("application/vnd.github+json".equals(UpdateRequestPolicy.accept(artifact,true)), "Actions ZIP still uses JSON media type");
         verify("application/vnd.github+json".equals(UpdateRequestPolicy.accept(artifact)),
                 "Artifact archive REST endpoint uses JSON API media type (prevents HTTP 415)");
         verify("application/vnd.github+json".equals(UpdateRequestPolicy.accept(builds)),

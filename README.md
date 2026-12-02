@@ -109,3 +109,6 @@
 
 ## 统一检查并更新
 按照 [MyKit 更新规范](https://github.com/z2846852/mykit/blob/b275855f62c232a0017f39272248f9a338afa4e0/docs/update-ux.md)，进入更新窗口即检查、自动下载、校验并启动 Android 安装器，显示真实下载大小、百分比和速度，不重复确认。NoteLight 当前仍使用原 Actions ZIP 全量更新，显示的是实际 ZIP 下载字节，并非差分 APK；固定签名、Release 版本策略及差分生产迁移仍待专项验证，不能把本次 UI 修改当成已接入差分。仅缺失或失效 PAT 时需要配置。
+
+## MyKit 差分更新迁移
+保留原包名、固定开发签名及 build-N 版本。新 Release 包含 NoteLight.apk、NoteLight-updates.json 和可用的 BTDPAT01 差分，使用 MyKit 6b4d60d5 的差分生成、还原与签名检查脚本。新 PAT 推荐 Contents Read；旧仅 Actions Read 凭据可退回原 ZIP 完整包路径。更新统一自动检查、匹配差分、显示实际下载字节与速度、校验 SHA256/包名/版本/证书、调用系统安装。此 Java 兼容实现尚不是完整 MyKit Gradle 依赖；首次远端构建及手机覆盖安装需要验证。
