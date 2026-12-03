@@ -112,3 +112,5 @@
 
 ## MyKit 差分更新迁移
 保留原包名、固定开发签名及 build-N 版本。新 Release 包含 NoteLight.apk、NoteLight-updates.json 和可用的 BTDPAT01 差分，使用 MyKit 6b4d60d5 的差分生成、还原与签名检查脚本。新 PAT 推荐 Contents Read；旧仅 Actions Read 凭据可退回原 ZIP 完整包路径。更新统一自动检查、匹配差分、显示实际下载字节与速度、校验 SHA256/包名/版本/证书、调用系统安装。此 Java 兼容实现尚不是完整 MyKit Gradle 依赖；首次远端构建及手机覆盖安装需要验证。
+
+公共组件依赖遵循 [MyKit 快照同步规范](https://github.com/z2846852/mykit/blob/main/docs/snapshot-sync.md)；在 My Dev 的 Kit 页面查看状态，宿主独立编译，未登记或定制代码需审核，不覆盖签名、业务数据与宿主接线。
