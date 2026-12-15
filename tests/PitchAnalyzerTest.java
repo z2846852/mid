@@ -62,6 +62,249 @@ public class PitchAnalyzerTest {
         System.out.println("PASS " + name + " -> " + Arrays.toString(result.notes));
     }
 
+    private static final int RATE = PitchAnalyzer.SAMPLE_RATE;
+    private static final int HOP = PitchAnalyzer.HOP_SIZE;
+
+    private static void check(boolean pass, String message) {
+        if (!pass) throw new AssertionError(message);
+    }
+
+    private static short pcm(double signal) {
+        return (short) Math.round(Math.max(-1, Math.min(1, signal)) * 32767);
+    }
+
+    private static void verifySnapshot(PitchAnalyzer.Result r) {
+        int count = r.notes.length;
+        check(count == r.pitches.length && count == r.strengths.length
+                && count == r.onsetIds.length, "mismatched event arrays");
+        check(count <= (r.mode == PitchAnalyzer.Mode.SOLO ? 1 : 6), "too many active notes");
+        check(r.confidence >= 0 && r.confidence <= 1, "invalid confidence");
+        if (count == 0) check(r.frequency == 0 && r.confidence == 0, "stale lead");
+        for (int i = 0; i < count; i++) {
+            check(r.notes[i] >= 21 && r.notes[i] <= 108, "outside piano");
+            check(r.strengths[i] > 0 && r.strengths[i] <= 1, "invalid signal strength");
+            check(r.onsetIds[i] > 0 && Math.abs(r.notes[i] - r.pitches[i]) < .8,
+                    "invalid measured pitch or id");
+            for (int j = 0; j < i; j++)
+                check(r.notes[i] != r.notes[j] && r.onsetIds[i] != r.onsetIds[j], "duplicate note");
+        }
+    }
+
+    // Use the real short[] microphone path, not a stationary FFT window.
+    private static void voice(int rate) {
+        PitchAnalyzer.PcmStream stream = new PitchAnalyzer.PcmStream(rate);
+        short[] chunk = new short[HOP * rate / RATE];
+        java.util.Random noise = new java.util.Random(395);
+        double phase = 0, low = 100, high = 0;
+        long onset = -1;
+        for (int block = 0; block < 50; block++) {
+            double f = 0;
+            for (int i = 0; i < chunk.length; i++) {
+                double t = (double) (block * chunk.length + i) / rate;
+                f = 222.6 * Math.pow(2, .22 * Math.sin(TWO_PI * 5.1 * t) / 12);
+                phase += TWO_PI * f / rate;
+                // Dominant second harmonic, a weak fundamental and vibrato.
+                chunk[i] = pcm(.014 * Math.sin(phase) + .14 * Math.sin(2 * phase)
+                        + .088 * Math.sin(3 * phase) + .035 * Math.sin(5 * phase)
+                        + .005 * noise.nextGaussian());
+            }
+            PitchAnalyzer.Result r = stream.accept(chunk, PitchAnalyzer.Mode.SOLO);
+            verifySnapshot(r);
+            if (block < 3) continue;
+            check(r.notes.length == 1 && r.notes[0] == 57, "voice octave or vibrato key jitter");
+            if (onset == -1) onset = r.onsetIds[0];
+            check(onset == r.onsetIds[0], "sustained vowel retriggered");
+            check(Math.abs(1200 * Math.log(r.frequency / f) / Math.log(2)) < 25, "stale Hz");
+            low = Math.min(low, r.pitches[0]);
+            high = Math.max(high, r.pitches[0]);
+        }
+        check(high - low > .3, "measured vibrato lost to MIDI rounding");
+        Arrays.fill(chunk, (short) 200); // only a DC offset, no sound
+        for (int i = 0; i < 2; i++) {
+            PitchAnalyzer.Result r = stream.accept(chunk, PitchAnalyzer.Mode.SOLO);
+            verifySnapshot(r);
+            if (i == 1) check(r.notes.length == 0, "voice did not release promptly");
+        }
+        System.out.println("PASS voice, vibrato, weak fundamental, release @ " + rate + " Hz");
+    }
+
+    private static void melody(PitchAnalyzer.Mode mode) {
+        int[] sequence = {60, 64, 67, 72, 71, 70, 69, 67, 65, 64, 62, 60};
+        PitchAnalyzer.PcmStream stream = new PitchAnalyzer.PcmStream(RATE);
+        short[] chunk = new short[HOP];
+        int correct = 0, total = 0;
+        for (int note : sequence) {
+            double f = PitchAnalyzer.midiToHz(note);
+            for (int block = 0; block < 8; block++) { // 186 ms, no intervening silence
+                for (int i = 0; i < HOP; i++) {
+                    double t = (double) (i + block * HOP) / RATE;
+                    double x = TWO_PI * t * f;
+                    double env = mode == PitchAnalyzer.Mode.SOLO ? .1 : .22 * Math.exp(-5 * t);
+                    chunk[i] = pcm(env * (Math.sin(x) + .42 * Math.sin(2 * x)
+                            + .21 * Math.sin(3.001 * x) + .13 * Math.sin(4.004 * x)));
+                }
+                PitchAnalyzer.Result r = stream.accept(chunk, mode);
+                verifySnapshot(r);
+                if (block >= 3) { // 93 ms into the note
+                    if (r.notes.length == 1 && r.notes[0] == note) correct++;
+                    total++;
+                }
+            }
+        }
+        check(correct >= total * .95, "fast melody " + mode + " " + correct + "/" + total);
+        System.out.println("PASS moving " + mode + " melody: " + correct + "/" + total);
+    }
+
+    private static void lifecycle(PitchAnalyzer.Mode mode) {
+        PitchAnalyzer.PcmStream stream = new PitchAnalyzer.PcmStream(RATE);
+        short[] chunk = new short[HOP];
+        long first = 0, second = 0;
+        float quiet = 0;
+        int attacks = 0, start = -1;
+        for (int block = 0; block < 32; block++) {
+            for (int i = 0; i < HOP; i++) {
+                double t = (double) (block * HOP + i) / RATE;
+                double a = block < 14 ? .014 : .25;
+                chunk[i] = pcm(a * Math.sin(TWO_PI * 445 * t));
+            }
+            PitchAnalyzer.Result r = stream.accept(chunk, mode);
+            verifySnapshot(r);
+            if (r.notes.length == 0) {
+                check(first == 0, "dropped held note");
+                continue;
+            }
+            check(r.notes.length == 1 && r.notes[0] == 69, "wrong held key");
+            check(Math.abs(r.frequency - 445) < 2, "reported equal-tempered instead of measured Hz");
+            if (r.onsetIds[0] != second) {
+                second = r.onsetIds[0];
+                attacks++;
+            }
+            if (first == 0) { first = second; start = block + 1; }
+            if (block == 10) quiet = r.strengths[0];
+            if (block == 25)
+                check(r.strengths[0] > quiet + .28 && second != first, "repeated attack/volume lost");
+        }
+        check(attacks == 2 && start <= 4, "start or re-attack count: " + start + "/" + attacks);
+        Arrays.fill(chunk, (short) 0);
+        PitchAnalyzer.Result release = stream.accept(chunk, mode);
+        verifySnapshot(release);
+        check(release.notes.length == 0, "long FFT tail relit a key");
+        System.out.println("PASS " + mode + " attack in " + start + " hops, same-key reattack and release");
+    }
+
+    private static void noiseAndSwitch() {
+        java.util.Random rng = new java.util.Random(84);
+        short[] chunk = new short[HOP];
+        PitchAnalyzer.PcmStream stream = new PitchAnalyzer.PcmStream(RATE);
+        for (PitchAnalyzer.Mode mode : PitchAnalyzer.Mode.values()) {
+            for (int block = 0; block < 120; block++) {
+                for (int i = 0; i < HOP; i++) chunk[i] = pcm(.018 * rng.nextGaussian());
+                if (block % 20 == 0) chunk[35] = 25000;
+                PitchAnalyzer.Result r = stream.accept(chunk, mode);
+                check(r.notes.length == 0, "white noise/clicks lit a key");
+            }
+        }
+        for (int block = 0; block < 8; block++) {
+            for (int i = 0; i < HOP; i++)
+                chunk[i] = pcm(.16 * Math.sin(TWO_PI * 220 * (i + block * HOP) / RATE));
+            stream.accept(chunk, PitchAnalyzer.Mode.POLY);
+        }
+        check(stream.accept(chunk, PitchAnalyzer.Mode.SOLO).notes.length == 0, "stale mode state");
+        System.out.println("PASS noise, impulses and mode isolation");
+    }
+
+    private static void acoustic() {
+        // Stretched, decaying partials of an attenuated bass string. Neither
+        // the fundamental nor its octave reaches this simulated microphone.
+        PitchAnalyzer.PcmStream stream = new PitchAnalyzer.PcmStream(RATE);
+        short[] chunk = new short[HOP];
+        int[] harmonics = {3, 4, 5, 6, 7, 11, 13, 15};
+        int correct = 0;
+        for (int block = 0; block < 26; block++) {
+            for (int i = 0; i < HOP; i++) {
+                double t = (double) (block * HOP + i) / RATE;
+                double x = 0;
+                for (int h : harmonics) {
+                    double partial = 32.4 * h * Math.sqrt(1 + .00025 * h * h);
+                    x += .34 / h * Math.exp(-1.6 * t) * Math.sin(TWO_PI * t * partial + .13 * h);
+                }
+                chunk[i] = pcm(x);
+            }
+            PitchAnalyzer.Result r = stream.accept(chunk, PitchAnalyzer.Mode.POLY);
+            if (block >= 6 && r.notes.length == 1 && r.notes[0] == 24) correct++;
+        }
+        check(correct >= 18, "bass overtones split into phantom notes: " + correct + "/20");
+        System.out.println("PASS attenuated bass string without first two partials: " + correct + "/20");
+
+        // A minor and a major triad can resemble the upper partials of a
+        // fictitious lower key. Guard against both perfect-ratio aliases.
+        for (int root = 48; root <= 72; root += 6) {
+            for (int third : new int[]{3, 4}) {
+                int[] expected = {root, root + third, root + 7};
+                PitchAnalyzer.Result r = analyze(tone(true, expected), PitchAnalyzer.Mode.POLY);
+                int[] detected = r.notes.clone();
+                Arrays.sort(detected);
+                check(Arrays.equals(expected, detected), "triad: " + Arrays.toString(expected)
+                        + " -> " + Arrays.toString(detected));
+            }
+        }
+        System.out.println("PASS 10 major/minor triads without subharmonic aliases");
+    }
+
+    private static void overlaps() {
+        // The four real keys line up with harmonics 2, 3, 5 and 8 of C2.
+        // The low C must not be invented, nor should C5 disappear into C3.
+        int[] chord = {48, 55, 64, 72};
+        PitchAnalyzer.PcmStream stream = new PitchAnalyzer.PcmStream(RATE);
+        short[] chunk = new short[HOP];
+        int correct = 0;
+        for (int block = 0; block < 28; block++) {
+            for (int i = 0; i < chunk.length; i++) {
+                double sum = 0;
+                for (int j = 0; j < chord.length; j++) {
+                    double t = (block * HOP + i) / (double) RATE - j * .022;
+                    if (t < 0) continue;
+                    double x = TWO_PI * PitchAnalyzer.midiToHz(chord[j]) * t;
+                    sum += .15 * Math.exp(-2.7 * t) * (Math.sin(x) + Math.exp(-2 * t)
+                            * (.35 * Math.sin(2 * x + .17) + .19 * Math.sin(3 * x)));
+                }
+                chunk[i] = pcm(sum);
+            }
+            PitchAnalyzer.Result r = stream.accept(chunk, PitchAnalyzer.Mode.POLY);
+            for (int n : r.notes) check(n != 36, "invented subharmonic C2");
+            int[] notes = r.notes.clone();
+            Arrays.sort(notes);
+            if (block >= 8 && Arrays.equals(notes, chord)) correct++;
+        }
+        check(correct >= 16, "overlapping octave chord: " + correct + "/20");
+        System.out.println("PASS octave chord without fabricated C2: " + correct + "/20");
+
+        // A lower key's second and third harmonics coincide with real keys.
+        // Require both independent upper attacks in a moving two-hand phrase.
+        stream = new PitchAnalyzer.PcmStream(RATE);
+        boolean octave = false, twelfth = false;
+        for (int block = 0; block < 25; block++) {
+            for (int i = 0; i < chunk.length; i++) {
+                double t = (block * HOP + i) / (double) RATE;
+                double x = TWO_PI * PitchAnalyzer.midiToHz(48) * t;
+                double signal = .21 * Math.exp(-2.7 * t) * (Math.sin(x)
+                        + Math.exp(-2 * t) * (.35 * Math.sin(2 * x) + .19 * Math.sin(3 * x)));
+                double u = t < .28 ? t : t - .28;
+                double y = TWO_PI * PitchAnalyzer.midiToHz(t < .28 ? 60 : 67) * u;
+                signal += .18 * Math.exp(-2.7 * u) * (Math.sin(y)
+                        + Math.exp(-2 * u) * (.35 * Math.sin(2 * y) + .19 * Math.sin(3 * y)));
+                chunk[i] = pcm(signal);
+            }
+            PitchAnalyzer.Result r = stream.accept(chunk, PitchAnalyzer.Mode.POLY);
+            int[] heard = r.notes.clone();
+            Arrays.sort(heard);
+            if (block < 12) octave |= Arrays.equals(heard, new int[]{48, 60});
+            if (block >= 15) twelfth |= Arrays.equals(heard, new int[]{48, 67});
+        }
+        check(octave && twelfth, "independent upper attacks were masked");
+        System.out.println("PASS independently played octave and twelfth");
+    }
+
     public static void main(String[] args) {
         // Full A0-C8 piano range, including previously excluded frequencies < 55 Hz.
         for (int midi : new int[]{21, 24, 33, 36, 48, 60, 69, 76, 84, 96, 108}) {
@@ -95,5 +338,14 @@ public class PitchAnalyzerTest {
         if (!"A0".equals(PitchAnalyzer.noteName(21))
                 || !"C8".equals(PitchAnalyzer.noteName(108)))
             throw new AssertionError("Piano key labels incorrect");
+        voice(RATE);
+        voice(2 * RATE);
+        for (PitchAnalyzer.Mode mode : PitchAnalyzer.Mode.values()) {
+            melody(mode);
+            lifecycle(mode);
+        }
+        noiseAndSwitch();
+        acoustic();
+        overlaps();
     }
 }
