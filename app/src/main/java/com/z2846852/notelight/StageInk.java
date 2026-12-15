@@ -9,7 +9,7 @@ import android.graphics.Shader;
 final class StageInk {
     private static final int[] KEYS = {21, 45, 60, 68, 82, 108};
     private static final int[] COLOURS = {
-            0xFF578BFF, 0xFF48CCFF, 0xFF6DFFDE, 0xFFF1F9B9, 0xFFFFBB67, 0xFFFF7860
+            0xFF9068FF, 0xFF438DFF, 0xFF19F8E1, 0xFFA1FFE1, 0xFFFFC260, 0xFFFF5C9B
     };
     final int[] color = new int[109];
     final int[] pearl = new int[109];

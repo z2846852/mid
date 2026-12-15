@@ -18,7 +18,7 @@ public final class PitchAnalyzer {
     private static final double SEMITONES = 12 / Math.log(2);
     private static final String[] NAMES = {"C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"};
 
-    public enum Mode { SOLO, POLY }
+    public enum Mode { SOLO, POLY, MELODY, ENSEMBLE }
 
     /** One coherent snapshot. A disappeared key is released. A new ID is an
      * attack, even if its key is the same as in the preceding snapshot. */
@@ -63,7 +63,7 @@ public final class PitchAnalyzer {
     private final Voice voice = new Voice();
     private final Piano piano = new Piano();
     private final Track[] keys = new Track[LAST + 1];
-    private final int[] ranking = new int[MAX_NOTES];
+    private final int[] ranking = new int[8];
     private Mode lastMode;
     private long serial;
     private int available, attackWindow, lead = -1;
@@ -75,6 +75,7 @@ public final class PitchAnalyzer {
 
     public void reset() {
         for (int n = FIRST; n <= LAST; n++) keys[n].clear();
+        piano.upper.reset();
         lastMode = null;
         lastRms = 0;
         available = attackWindow = 0;
@@ -101,7 +102,7 @@ public final class PitchAnalyzer {
         } else {
             // A large re-attack makes the old/new window discontinuous. Start
             // the piano FFT at that edge instead of briefly losing the key.
-            available = mode == Mode.POLY && rms > lastRms * 4 ? HOP_SIZE
+            available = mode != Mode.SOLO && rms > lastRms * 4 ? HOP_SIZE
                     : Math.min(FFT_SIZE, available + HOP_SIZE);
         }
         for (int n = FIRST; n <= LAST; n++) keys[n].level = 0;
@@ -197,16 +198,16 @@ public final class PitchAnalyzer {
 
     private Result track(Mode mode, double rms) {
         int count = 0;
-        int limit = mode == Mode.SOLO ? 1 : MAX_NOTES;
+        int limit = mode == Mode.SOLO ? 1 : mode == Mode.ENSEMBLE ? 8 : MAX_NOTES;
         for (int n = FIRST; n <= LAST; n++) {
             Track t = keys[n];
             if (t.level > 0) {
                 // Confirm new keys over two hops. Short non-tonal attacks and
                 // single-frame octave errors shouldn't light the stage.
                 t.missed = 0;
-                if (t.id == 0 && ++t.votes < 2) continue;
+                if (t.id == 0 && ++t.votes < (enhanced() && n < 60 ? 3 : 2)) continue;
                 boolean attack = t.id == 0 || (t.age >= 4 && t.level > t.previous * 1.85
-                        && attackWindow > 0 && t.level > .004);
+                        && (attackWindow > 0 || enhanced() && piano.upper.strike[n]) && t.level > .004);
                 if (attack) {
                     t.id = ++serial;
                     t.age = 0;
@@ -227,10 +228,30 @@ public final class PitchAnalyzer {
             }
             int insert = count;
             while (insert > 0 && keys[ranking[insert - 1]].strength < t.strength) insert--;
+            // A sustained, louder chord must not exhaust the last melody slot.
+            if (insert >= limit && mode == Mode.MELODY && n >= 60 && t.missed == 0
+                    && (t.age < 5 || n == lead)) insert = limit - 1;
             if (insert >= limit) continue;
             if (count < limit) count++;
             for (int j = count - 1; j > insert; j--) ranking[j] = ranking[j - 1];
             ranking[insert] = n;
+        }
+        if (mode == Mode.MELODY && count > 0) {
+            // Prefer a recently attacked high key, not an older high pedal tail.
+            int newest = Integer.MAX_VALUE, best = 0;
+            for (int i = 0; i < count; i++) {
+                Track k = keys[ranking[i]];
+                if (k.missed == 0 && ranking[i] >= 60) newest = Math.min(newest, k.age);
+            }
+            for (int i = 0; i < count; i++) {
+                Track k = keys[ranking[i]];
+                if (k.missed == 0 && (newest == Integer.MAX_VALUE || k.age <= newest + 3)
+                        && (keys[ranking[best]].missed != 0 || ranking[i] > ranking[best]
+                        || newest != Integer.MAX_VALUE && keys[ranking[best]].age > newest + 3)) best = i;
+            }
+            int key = ranking[best];
+            System.arraycopy(ranking, 0, ranking, 1, best);
+            ranking[0] = key;
         }
         lead = count == 0 ? -1 : ranking[0];
         if (count == 0) return empty(mode, rms);
@@ -376,7 +397,12 @@ public final class PitchAnalyzer {
         }
     }
 
+    private boolean enhanced() {
+        return lastMode == Mode.MELODY || lastMode == Mode.ENSEMBLE;
+    }
+
     private final class Piano {
+        private final UpperVoice upper = new UpperVoice();
         private static final int PARTIALS = 10;
         private final Spectrum fast = new Spectrum(FAST_SIZE);
         private final Spectrum bass = new Spectrum(FFT_SIZE);
@@ -400,6 +426,7 @@ public final class PitchAnalyzer {
             fast.analyze(samples, Math.min(available, FAST_SIZE));
             double rms = fast.frameRms;
             if (fast.count == 0) return;
+            if (enhanced()) upper.observe(fast);
             count = 0;
             Arrays.fill(refined, false);
             // Sharpen only bass peaks backed by the latest short spectrum.
@@ -442,7 +469,8 @@ public final class PitchAnalyzer {
                 }
             }
             double minScore = rms * .17;
-            for (int pass = 0; pass < MAX_NOTES; pass++) {
+            int passes = lastMode == Mode.ENSEMBLE ? 8 : MAX_NOTES;
+            for (int pass = 0; pass < passes; pass++) {
                 int best = -1;
                 double bestScore = minScore;
                 for (int n = FIRST; n <= LAST; n++) {
@@ -459,9 +487,11 @@ public final class PitchAnalyzer {
                     if (score > bestScore) { bestScore = score; best = n; }
                 }
                 if (best < 0) break;
-                if (pass == 0) minScore = Math.max(minScore, bestScore * .142);
+                if (pass == 0) minScore = Math.max(minScore,
+                        bestScore * (lastMode == Mode.ENSEMBLE ? .112 : .142));
                 select(best, rms);
             }
+            if (enhanced()) upper.merge(rms);
         }
 
         private void peak(double hz, double amplitude) {
@@ -480,6 +510,11 @@ public final class PitchAnalyzer {
             double peak = Math.max(Math.max(second, third), fourth);
             boolean missing = fundamental < peak * .16 || fundamental < .095 * rms;
             if (missing) {
+                // A 2:3:5 chord can alias to an unplayed bass. Reject it before
+                // consuming those peaks, not afterwards when evidence is gone.
+                if (enhanced() && note < 60 && upper.amp[note] < .055 * rms
+                        && upper.amp[note+12] > .14 * rms && upper.amp[note+19] > .14 * rms
+                        && upper.amp[note+28] > .10 * rms) return 0;
                 // Do not infer a fictitious bass solely from a chord's 4:5:6.
                 double odd = Math.max(fifth, partial(slots, 7));
                 boolean consecutive = second > .17 * rms && third > .12 * second
@@ -564,6 +599,129 @@ public final class PitchAnalyzer {
                 keys[note].hear(measured / weight, level,
                         clamp(.35 + .52 * level / rms + .08 * Math.min(3, support)));
             }
+        }
+    }
+
+    /**
+     * Parallel evidence from the unmodified short spectrum. The greedy bass
+     * pass can erase an independent treble onset when two keys share a partial.
+     * Compare against the local history of each partial, not just mix loudness.
+     */
+    private final class UpperVoice {
+        private final double[][] history = new double[5][LAST + 1];
+        private final double[] amp = new double[LAST + 1], pitch = new double[LAST + 1];
+        private final boolean[] strike = new boolean[LAST + 1];
+        private final int[] hang = new int[LAST + 1];
+        private final double[] tail = new double[LAST + 1];
+        private int cursor, frames, settling;
+
+        void reset() {
+            frames = cursor = settling = 0;
+            Arrays.fill(hang, 0);
+            Arrays.fill(tail, 0);
+            Arrays.fill(strike, false);
+            for (double[] old : history) Arrays.fill(old, 0);
+        }
+
+        void observe(Spectrum spec) {
+            frames++;
+            Arrays.fill(amp, 0);
+            Arrays.fill(strike, false);
+            double[] m = spec.mag;
+            for (int b = 4; b < m.length - 1; b++) {
+                if (m[b] < .018 * spec.frameRms || m[b] <= m[b-1] || m[b] < m[b+1]) continue;
+                double a = Math.log(m[b-1] + 1e-15), c = Math.log(m[b+1] + 1e-15);
+                double center = Math.log(m[b]);
+                double d = .5 * (a - c) / (a + c - 2 * center);
+                double p = midi((b + d) * SAMPLE_RATE / FAST_SIZE);
+                int n = (int) Math.round(p);
+                if (n < FIRST || n > LAST || Math.abs(p - n) > .42) continue;
+                if (m[b] > amp[n]) {
+                    amp[n] = Math.exp(center - .25 * (a - c) * d);
+                    pitch[n] = p;
+                }
+            }
+        }
+
+        void merge(double rms) {
+            double[] past = history[cursor];
+            if (frames == 1 || rms > lastRms * 2.0) settling = 3;
+            else if (settling > 0) settling--;
+            for (int n = FIRST; n < 60; n++) {
+                Track k = keys[n];
+                tail[n] = Math.max(.93 * tail[n], amp[n]);
+                if (k.id != 0 && k.level == 0 && amp[n] > .115 * rms && k.previous > .001
+                        && amp[n + 12] + amp[n + 19] > .14 * rms)
+                    k.hear(pitch[n], Math.min(k.previous,amp[n]), .55);
+            }
+            for (int n = 60; n <= LAST; n++) {
+                Track k = keys[n];
+                double f = amp[n];
+                if (hang[n] > 0) hang[n]--;
+                if (f < .045 * rms || f < .001) {
+                    k.level = 0;
+                    continue;
+                }
+                double h2 = n + 12 <= LAST ? amp[n + 12] : 0;
+                double h3 = n + 19 <= LAST ? amp[n + 19] : 0;
+
+                double parent = 0, risingParent = 0;
+                for (int low = FIRST; low <= n-11; low++) {
+                    if (tail[low] < .12 * rms && amp[low] < .12 * rms && keys[low].level < .14 * rms) continue;
+                    double harmonic = Math.pow(2, (pitch[n] - low) / 12.0);
+                    int h = (int) Math.round(harmonic);
+                    if (h < 2 || h > 22 || Math.abs(harmonic-h) > h * .028) continue;
+                    double present = Math.max(keys[low].level,amp[low]) / Math.sqrt(h);
+                    parent = Math.max(parent, Math.max(present, tail[low] / Math.sqrt(h)));
+                    if (amp[low] > 1.5 * past[low] + .04 * rms)
+                        risingParent = Math.max(risingParent, present);
+                }
+                double g1 = f - past[n];
+                double g2 = n+12 <= LAST ? h2 - past[n+12] : 0;
+                double g3 = n+19 <= LAST ? h3 - past[n+19] : 0;
+                boolean independent = frames > 5 && g1 > .08 * rms
+                        && g1 > .5 * past[n] && f > 1.64 * risingParent
+                        && (g2 > .065 * rms && g3 > .036 * rms ||
+                            parent == 0 && f > .42 * rms && g1 > .4 * rms);
+                boolean family = h2 > .16 * f && h3 > .10 * f;
+                boolean separated = parent < .025 * rms || f > 2.15 * parent;
+                boolean full = h2 > .11 * rms && h3 > .085 * rms && family && f > .32 * rms;
+                boolean accepted = (full && (separated || f > 1.20 * parent && h3 > .185 * f))
+                        || (separated && f > .64 * rms && k.level > 0)
+                        || independent && (family || f > .45 * rms && separated);
+                if (frames <= 3 && f < .72 * rms && !full) accepted = false;
+                if (lastMode == Mode.ENSEMBLE && family && f > .16 * rms
+                        && (separated || f > .84 * parent && g2 > .065 * rms && g3 > .045 * rms))
+                    accepted = true;
+                // A strong octave needs support beyond a shared second partial.
+                if (n >= 72 && amp[n-12] > 1.65 * f && h3 < .14 * f) accepted = false;
+                if (k.id == 0 && frames > 6 && !independent && !separated && f < 1.35 * past[n])
+                    accepted = false;
+                if (k.id == 0 && !independent && f < 1.12 * parent && h3 < .23 * rms)
+                    accepted = false;
+                if (settling > 0 && f < .73 * rms && (f < .60 * rms || !family)) {
+                    accepted = false;
+                    hang[n] = 0;
+                }
+                if (n < 72 && parent > .055 * rms && !separated &&
+                        (h3 < .23 * rms || f < 1.32 * parent) &&
+                        !(independent && f > .47 * rms && g2 + g3 > .27 * rms)) accepted = false;
+                // A small, independent, clean treble peak need not have audible
+                // overtones. Do not use this exception for a known bass partial.
+                if (separated && parent == 0 && n >= 72 && f > .17 * rms &&
+                        frames > 3 && k.level > 0 && (h2 + h3 < f * .1 || family))
+                    accepted = true;
+                if (independent) strike[n] = true;
+                if (accepted) hang[n] = 3;
+                if (!accepted && hang[n] <= 0 && !(k.id != 0 && f > .20 * rms && family && f > 1.12 * parent)) {
+                    k.level = 0;
+                    continue;
+                }
+                k.hear(pitch[n], Math.min(rms, Math.max(k.level, f * .75)),
+                        clamp(.42 + .42 * f / rms + (independent ? .1 : 0)));
+            }
+            System.arraycopy(amp, 0, past, 0, amp.length);
+            cursor = (cursor + 1) % history.length;
         }
     }
 

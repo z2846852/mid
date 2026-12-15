@@ -65,6 +65,20 @@ final class Resonance {
                 c.rotate(30);
             }
         }
+        // Pitch-class compass and orbital dust remain stationary in silence.
+        line.setShader(null);
+        for (int i = 0; i < 120; i++) {
+            float r = unit * (.42f + .0012f * (i % 5));
+            line.setStrokeWidth(px * (i % 10 == 0 ? 2 : .9f));
+            line.setColor(i % 10 == 0 ? 0xFF82EEFF : 0x6A52769C);
+            c.drawLine(0,-r,0,-r-unit*(i % 10 == 0 ? .024f : .007f),line);
+            c.rotate(3);
+        }
+        for (int i=0; i<N; i++) {
+            float f = unit * (.48f + ((i*73)%99) * .0067f);
+            line.setColor(alpha(0xFFC3DCFF,.10f + .07f*(i%6)));
+            c.drawCircle(f*x[i], f*y[i], px*(.55f + .22f*(i%4)),line);
+        }
         int active = 0;
         float maxGlow = 0, energy = 0, weightedPitch = 0;
         for (int i = 0; i < notes.size(); i++) {

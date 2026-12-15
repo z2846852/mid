@@ -77,7 +77,7 @@ public class PitchAnalyzerTest {
         int count = r.notes.length;
         check(count == r.pitches.length && count == r.strengths.length
                 && count == r.onsetIds.length, "mismatched event arrays");
-        check(count <= (r.mode == PitchAnalyzer.Mode.SOLO ? 1 : 6), "too many active notes");
+        check(count <= (r.mode == PitchAnalyzer.Mode.SOLO ? 1 : r.mode == PitchAnalyzer.Mode.ENSEMBLE ? 8 : 6), "too many active notes");
         check(r.confidence >= 0 && r.confidence <= 1, "invalid confidence");
         if (count == 0) check(r.frequency == 0 && r.confidence == 0, "stale lead");
         for (int i = 0; i < count; i++) {
@@ -305,7 +305,42 @@ public class PitchAnalyzerTest {
         System.out.println("PASS independently played octave and twelfth");
     }
 
+    private static double key(int midi, double time) {
+        double x = TWO_PI * PitchAnalyzer.midiToHz(midi) * time;
+        return Math.sin(x) + .37*Math.sin(2*x) + .20*Math.sin(3*x) + .11*Math.sin(4*x);
+    }
+
+    private static void weakUpper(PitchAnalyzer.Mode mode) {
+        PitchAnalyzer.PcmStream stream = new PitchAnalyzer.PcmStream(RATE);
+        int[] sequence = {0, 74, 76, 77, 79, 81, 81, 0};
+        short[] samples = new short[HOP];
+        for (int j = 0; j < sequence.length; j++) {
+            int target = sequence[j], heard = 0, lead = 0;
+            for (int block = 0; block < 12; block++) {
+                for (int i = 0; i < HOP; i++) {
+                    double t = (double)(block * HOP + i) / RATE;
+                    double held = t + (double)j * 12 * HOP / RATE;
+                    double v = .135 * (key(48, held) + key(52, held) + key(55, held));
+                    if (target != 0 && block < 10) v += .062 * Math.exp(-2*t) * key(target, t);
+                    samples[i] = (short)Math.round(32767 * v);
+                }
+                int[] notes = stream.accept(samples, mode).notes;
+                if (block < 4 || block > 9) continue;
+                for (int note : notes) {
+                    check(target != 0 || note <= 55, mode + " phantom treble " + note);
+                    if (note == target) heard++;
+                }
+                if (notes.length > 0 && notes[0] == target) lead++;
+            }
+            check(target == 0 || heard >= 4, mode + " lost treble " + target);
+            if (mode == PitchAnalyzer.Mode.MELODY && target != 0)
+                check(lead >= 4, "bass displaced melody " + target);
+        }
+    }
+
     public static void main(String[] args) {
+        weakUpper(PitchAnalyzer.Mode.MELODY);
+        weakUpper(PitchAnalyzer.Mode.ENSEMBLE);
         // Full A0-C8 piano range, including previously excluded frequencies < 55 Hz.
         for (int midi : new int[]{21, 24, 33, 36, 48, 60, 69, 76, 84, 96, 108}) {
             expectNotes("sine " + PitchAnalyzer.noteName(midi),

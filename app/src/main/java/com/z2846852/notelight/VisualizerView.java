@@ -2,7 +2,7 @@ package com.z2846852.notelight;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
+
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -11,7 +11,7 @@ import android.view.View;
 final class VisualizerView extends View {
     private static final int[][][] DEMOS = {
             {{48},{55},{60},{64},{67},{72},{76},{72},{50},{57},{62},{65},{69},{74},{77},{74}},
-            {{48,60,64,67},{52,59,64,67},{45,57,60,64},{41,57,60,65},{43,55,59,62}},
+            {{48,55,60,64,72},{52,59,64,67,76},{45,57,60,64,79},{41,57,60,65,77},{43,55,59,62,74}},
             {{72},{74},{76},{79},{76},{74},{72},{67},{69},{72},{71},{67},{60},{64},{67},{72}}
     };
     private static final int[] INTERVALS = {255,745,380};
@@ -20,9 +20,9 @@ final class VisualizerView extends View {
     private final PianoRoll piano;
     private final Resonance rings;
     private final StageControls controls;
-    private final int[] keys = new int[6];
-    private final float[] pitches = new float[6], levels = new float[6];
-    private final long[] ids = new long[6];
+    private final int[] keys = new int[8];
+    private final float[] pitches = new float[8], levels = new float[8];
+    private final long[] ids = new long[8];
     private int pattern = -1, count;
     private boolean projecting, circular, playing, touching;
     private long demoStart, demoBeat, lastLive = -1;
@@ -62,6 +62,7 @@ final class VisualizerView extends View {
 
     void clear() {
         notes.clear();
+        piano.lead = -1;
         lastLive = -1;
         count = 0;
         touching = false;
@@ -74,6 +75,7 @@ final class VisualizerView extends View {
     void onNotes(PitchAnalyzer.Result s, long time) {
         if (!playing || pattern >= 0 || touching) return;
         boolean visible = notes.size() > 0 || s.notes.length > 0;
+        piano.lead = s.mode == PitchAnalyzer.Mode.MELODY && s.notes.length > 0 ? s.notes[0] : -1;
         notes.accept(time, s.notes, s.pitches, s.strengths, s.onsetIds, s.notes.length);
         lastLive = s.notes.length == 0 ? -1 : time;
         if (!projecting) controls.live(s, time);
@@ -87,11 +89,15 @@ final class VisualizerView extends View {
 
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
-        c.drawColor(Color.BLACK);
+        c.drawColor(0xFF060B1C);
         if (!playing || getWidth() == 0 || getHeight() == 0) return;
         long now = SystemClock.uptimeMillis();
         if (pattern >= 0) playPhrase(now);
-        if (touching || pattern >= 0) notes.accept(now, keys, pitches, levels, ids, count);
+        if (touching || pattern >= 0) {
+            piano.lead = -1;
+            for (int i = 0; i < count; i++) piano.lead = Math.max(piano.lead, keys[i]);
+            notes.accept(now, keys, pitches, levels, ids, count);
+        }
         notes.advance(now);
         if (lastLive >= 0 && now - lastLive >= NoteTimeline.STALE_MS) {
             lastLive = -1;
@@ -104,6 +110,7 @@ final class VisualizerView extends View {
             rings.draw(c, getWidth(), getHeight() - reserved, notes, now, projecting);
             c.restore();
         } else {
+            piano.header = projecting ? 0 : controls.getHeight();
             piano.draw(c, notes, now, projecting);
         }
         if (touching || pattern >= 0 || notes.size() > 0) postInvalidateOnAnimation();

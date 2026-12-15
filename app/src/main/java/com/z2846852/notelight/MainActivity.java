@@ -47,7 +47,10 @@ public final class MainActivity extends Activity implements StageControls.Action
         hideSystemUi();
         updates = new UpdatePanel(this);
         android.content.SharedPreferences prefs = getSharedPreferences("stage", MODE_PRIVATE);
-        selectMode(prefs.getBoolean("voice",false) ? PitchAnalyzer.Mode.SOLO : PitchAnalyzer.Mode.POLY);
+        // Existing installs keep their last microphone path. Experiments are opt-in.
+        String saved = prefs.getString("detector", prefs.getBoolean("voice",false) ? "SOLO" : "POLY");
+        try { selectMode(PitchAnalyzer.Mode.valueOf(saved)); }
+        catch (IllegalArgumentException ignored) { selectMode(PitchAnalyzer.Mode.POLY); }
         selectScene(prefs.getBoolean("rings",false));
     }
 
@@ -80,7 +83,8 @@ public final class MainActivity extends Activity implements StageControls.Action
         controls.setMode(mode);
         visualizer.clear();
         if (audio != null) audio.setMode(mode);
-        getSharedPreferences("stage", MODE_PRIVATE).edit().putBoolean("voice", mode == PitchAnalyzer.Mode.SOLO).apply();
+        getSharedPreferences("stage", MODE_PRIVATE).edit().putString("detector", mode.name())
+                .putBoolean("voice", mode == PitchAnalyzer.Mode.SOLO).apply();
     }
 
     @Override public void selectScene(boolean rings) {

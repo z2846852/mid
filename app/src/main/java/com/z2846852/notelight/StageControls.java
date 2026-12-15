@@ -27,12 +27,15 @@ final class StageControls extends LinearLayout {
         void update();
     }
 
-    private static final int PAPER = 0xFFF1F5ED, MUTED = 0xFFA4B7B6, INK = 0xFF101C1F;
-    private static final int MINT = 0xFFA3F1DB, WHEAT = 0xFFFFDD9B;
+    private static final int PAPER = 0xFFF1F6FF, MUTED = 0xFFB6C5E2, INK = 0xFF091022;
+    private static final int MINT = 0xFF65F6EC, WHEAT = 0xFFFFD27E;
     private static final String[] PHRASES = {"琶音", "和弦", "旋律"};
     private final Actions actions;
     private final LinearLayout readout, tools, modes;
-    private final TextView title, detail, singing, poly, rings, falls, stop;
+    private final TextView title, detail, singing, poly, melody, ensemble, choose, rings, falls, stop;
+    private PitchAnalyzer.Mode detector;
+    private static final String[] MODE_NAMES = {"人声", "原版", "旋律", "复音"};
+    private static final String[] MODE_DETAILS = {"人声  ·  单音", "原版  ·  钢琴", "旋律  ·  高音优先", "复音  ·  实验"};
     private String fault = "", retry = "";
     private boolean solo, circular, compact;
     private int demo = -1;
@@ -46,6 +49,9 @@ final class StageControls extends LinearLayout {
         setGravity(Gravity.CENTER_VERTICAL);
         setBaselineAligned(false);
         setPadding(dp(10),dp(3),dp(6),dp(3));
+        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF090F22,0xEC090F22,0xAA090F22});
+        setBackground(shade);
         readout = new LinearLayout(context);
         readout.setOrientation(VERTICAL);
         readout.setGravity(Gravity.CENTER_VERTICAL);
@@ -63,15 +69,22 @@ final class StageControls extends LinearLayout {
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setBaselineAligned(false);
         modes = group();
-        singing = button(modes, "人声", 48, v -> actions.selectMode(compact ? PitchAnalyzer.Mode.POLY : PitchAnalyzer.Mode.SOLO));
-        poly = button(modes, "钢琴", 48, v -> actions.selectMode(compact ? PitchAnalyzer.Mode.SOLO : PitchAnalyzer.Mode.POLY));
+        singing = button(modes, "人声", 48, v -> actions.selectMode(PitchAnalyzer.Mode.SOLO));
+        poly = button(modes, "原版", 48, v -> actions.selectMode(PitchAnalyzer.Mode.POLY));
+        melody = button(modes, "旋律", 48, v -> actions.selectMode(PitchAnalyzer.Mode.MELODY));
+        ensemble = button(modes, "复音", 48, v -> actions.selectMode(PitchAnalyzer.Mode.ENSEMBLE));
+        choose = button(modes, "模式", 70, this::modeMenu);
+        singing.setContentDescription("人声 · 单音");
+        poly.setContentDescription("原版 · 钢琴识别");
+        melody.setContentDescription("旋律 · 高音优先");
+        ensemble.setContentDescription("复音 · 八音实验");
         stop = button(tools, "结束演示", 96, v -> actions.selectDemo(-1));
         ((LayoutParams) stop.getLayoutParams()).setMarginEnd(dp(8));
         stop.setBackground(tile(WHEAT));
         stop.setTextColor(INK);
         LinearLayout scenes = group();
-        rings = button(scenes,"年轮",48,v -> actions.selectScene(!compact));
-        falls = button(scenes,"瀑布",48,v -> actions.selectScene(compact));
+        rings = button(scenes,"星环",48,v -> actions.selectScene(!compact));
+        falls = button(scenes,"极光",48,v -> actions.selectScene(compact));
         TextView project = button(tools, "投影", 52, v -> actions.project());
         project.setBackground(tile(PAPER));
         project.setTextColor(INK);
@@ -85,14 +98,17 @@ final class StageControls extends LinearLayout {
 
     @Override protected void onMeasure(int width, int height) {
         int available = MeasureSpec.getSize(width) - getPaddingLeft() - getPaddingRight();
-        boolean next = available < dp(485);
+        boolean next = available < dp(560);
         if (compact != next) {
             compact = next;
             ((LayoutParams) stop.getLayoutParams()).width = dp(compact ? 48 : 96);
             stop.setText(compact ? "结束" : "结束演示");
         }
-        singing.setVisibility(compact && !solo ? GONE : VISIBLE);
-        poly.setVisibility(compact && solo ? GONE : VISIBLE);
+        singing.setVisibility(compact ? GONE : VISIBLE);
+        poly.setVisibility(compact ? GONE : VISIBLE);
+        melody.setVisibility(compact ? GONE : VISIBLE);
+        ensemble.setVisibility(compact ? GONE : VISIBLE);
+        choose.setVisibility(compact ? VISIBLE : GONE);
         rings.setVisibility(compact && !circular ? GONE : VISIBLE);
         falls.setVisibility(compact && circular ? GONE : VISIBLE);
         super.onMeasure(width, height);
@@ -100,7 +116,7 @@ final class StageControls extends LinearLayout {
 
     private LinearLayout group() {
         LinearLayout group = new LinearLayout(getContext());
-        group.setBackground(tile(0xED182224));
+        group.setBackground(tile(0xFF15213D));
         group.setPadding(0,0,0,0);
         group.setBaselineAligned(false);
         LayoutParams lp = new LayoutParams(-2,dp(48));
@@ -149,10 +165,16 @@ final class StageControls extends LinearLayout {
     }
 
     void setMode(PitchAnalyzer.Mode value) {
+        detector = value;
         solo = value == PitchAnalyzer.Mode.SOLO;
+        choose.setText(MODE_NAMES[value.ordinal()] + " ▾");
+        choose.setContentDescription("切换识别模式，当前" + MODE_DETAILS[value.ordinal()]);
         requestLayout();
         option(singing, solo, MINT);
-        option(poly, !solo, MINT);
+        option(poly, value == PitchAnalyzer.Mode.POLY, MINT);
+        option(melody, value == PitchAnalyzer.Mode.MELODY, MINT);
+        option(ensemble, value == PitchAnalyzer.Mode.ENSEMBLE, MINT);
+        option(choose, true, MINT);
         idle();
     }
 
@@ -168,6 +190,17 @@ final class StageControls extends LinearLayout {
         modes.setVisibility(demo < 0 ? VISIBLE : GONE);
         stop.setVisibility(demo < 0 ? GONE : VISIBLE);
         fault("", "");
+    }
+
+    private void modeMenu(View anchor) {
+        PopupMenu list = new PopupMenu(getContext(), anchor);
+        for (PitchAnalyzer.Mode value : PitchAnalyzer.Mode.values())
+            list.getMenu().add(0, value.ordinal()+1, value.ordinal(), MODE_DETAILS[value.ordinal()]);
+        list.setOnMenuItemClickListener(item -> {
+            actions.selectMode(PitchAnalyzer.Mode.values()[item.getItemId()-1]);
+            return true;
+        });
+        list.show();
     }
 
     private void menu(View anchor) {
@@ -197,7 +230,7 @@ final class StageControls extends LinearLayout {
         nextReading = 0;
         title.setTextColor(fault.isEmpty() ? PAPER : WHEAT);
         title.setText(!fault.isEmpty() ? fault : demo >= 0 ? "演示" : solo ? "等待人声" : "等待琴声");
-        detail.setText(!fault.isEmpty() ? retry : demo >= 0 ? PHRASES[demo] : "麦克风");
+        detail.setText(!fault.isEmpty() ? retry : demo >= 0 ? PHRASES[demo] : MODE_DETAILS[detector.ordinal()]);
     }
 
     void live(PitchAnalyzer.Result result, long now) {
@@ -220,7 +253,7 @@ final class StageControls extends LinearLayout {
         String name = names(result.notes, result.notes.length);
         int cents = Math.round(100 * (result.pitches[0] - result.notes[0]));
         title.setText(solo ? String.format(Locale.US, "%s  %+d 音分", name, cents) : name);
-        detail.setText(String.format(Locale.US, solo ? "%.1f Hz" : "主频  %.1f Hz", result.frequency));
+        detail.setText(String.format(Locale.US, solo ? "%.1f Hz" : detector == PitchAnalyzer.Mode.MELODY ? "旋律  %.1f Hz" : "主频  %.1f Hz", result.frequency));
     }
 
     void preview(int[] keys, int count, boolean phrase) {

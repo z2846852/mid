@@ -15,7 +15,7 @@ android {
         targetSdk 35
         // Run number increases on every main-branch Actions build, even for skipped releases.
         versionCode Math.max(4, buildNo)
-        versionName '0.6.0'
+        versionName '0.7.0'
         buildConfigField 'String', 'GIT_SHA', '"' + buildSha + '"'
     }
     buildFeatures { buildConfig true }
