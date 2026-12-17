@@ -6,7 +6,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
         android:allowBackup="false"
-        android:label="音阶光域"
+        android:label="声音可视化"
         android:icon="@drawable/ic_launcher"
         android:theme="@style/Theme.NoteLight"
         android:usesCleartextTraffic="false">
